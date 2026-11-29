@@ -23,8 +23,9 @@ Guía paso a paso para publicar **toda la aplicación** (tienda pública, regist
 5. **Configurar Supabase Auth:**
    - En **Authentication → Providers → Email**: habilita **Email** y **Allow new users to sign up** para que los clientes puedan crear su cuenta desde `/tienda/entrar`.
    - En **Authentication → Signing Keys**: verifica que los tokens nuevos se firmen con **ES256 o RS256** (NestJS valida JWT vía `/auth/v1/.well-known/jwks.json`).
-   - En **Authentication → Users**: crea al menos tu cuenta de **Supervisor departamental**, copia su UUID y ejecuta la sección 6 de `2026112902_seed_comercio_inicial.sql` reemplazando `REEMPLAZAR-UUID-SUPERVISOR` y tu correo.
-   - Una vez publicado, los jefes y empleados pueden pedir acceso desde `/equipo/solicitar` y aprobarse desde `/operaciones`.
+   - En **Authentication → Users**: crea las cuentas iniciales (por ejemplo `supervisor@vitafarma.test`, `supervisor.sucre@vitafarma.test`, `jefe.centro@vitafarma.test`, `caja.centro@vitafarma.test`, `jefe.norte@vitafarma.test`, `caja.norte@vitafarma.test`, `jefe.sur@vitafarma.test`, `caja.sur@vitafarma.test` y `cliente@vitafarma.test`) marcando **Auto Confirm User**.
+   - Luego ejecuta `supabase/migrations/2026112903_vincular_cuentas_supabase.sql` en el SQL Editor: toma los UUID directo de `auth.users` y asigna automáticamente los 2 supervisores, 3 jefes, 3 cajeros y el cliente sin copiar UUIDs manualmente.
+   - Una vez publicado, los nuevos clientes se registran solos en `/tienda/entrar` y el personal nuevo puede pedir acceso desde `/equipo/solicitar`.
 
 ---
 

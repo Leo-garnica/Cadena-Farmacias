@@ -19,7 +19,7 @@ BEGIN;
 -- 0. OPCIONAL: Limpiar datos ficticios anteriores conservando estructura/triggers
 --    Descomenta SOLO si estás seguro de reemplazar los datos de prueba previos.
 -- ----------------------------------------------------------------------------
-/*
+
 TRUNCATE TABLE
   public.evento_pedido,
   public.pedido_linea,
@@ -69,7 +69,7 @@ TRUNCATE TABLE
   public.farmacia,
   public.ciudad
 RESTART IDENTITY CASCADE;
-*/
+
 
 -- ----------------------------------------------------------------------------
 -- 1. Ciudades, departamentos y sucursales
@@ -120,8 +120,17 @@ INSERT INTO public.rol (id_rol, nombre_rol, descripcion) VALUES
 ON CONFLICT (id_rol) DO UPDATE SET nombre_rol = EXCLUDED.nombre_rol;
 
 INSERT INTO public.empleado (id_empleado, id_cargo, id_farmacia, nombre_completo, fecha_ingreso) VALUES
-  (1, 2, 1, 'Operador Sistema VitaFarma', CURRENT_DATE)
-ON CONFLICT (id_empleado) DO NOTHING;
+  (1,     2, 1, 'Operador Sistema VitaFarma', CURRENT_DATE),
+  (30004, 2, 1, 'Jefatura Centro',            CURRENT_DATE),
+  (30005, 1, 1, 'Caja Centro',                CURRENT_DATE),
+  (30009, 2, 2, 'Jefatura Norte',             CURRENT_DATE),
+  (30010, 1, 2, 'Caja Norte',                 CURRENT_DATE),
+  (30011, 2, 3, 'Jefatura Sur',               CURRENT_DATE),
+  (30012, 1, 3, 'Caja Sur',                   CURRENT_DATE)
+ON CONFLICT (id_empleado) DO UPDATE
+  SET id_cargo = EXCLUDED.id_cargo,
+      id_farmacia = EXCLUDED.id_farmacia,
+      nombre_completo = EXCLUDED.nombre_completo;
 
 INSERT INTO public.usuario (id_usuario, id_rol, id_empleado, nombre_usuario, contrasena, estado) VALUES
   (1, 2, 1, 'vitafarma_api', 'auth_externo_supabase', 'activo')
@@ -236,18 +245,9 @@ SELECT setval(
 );
 
 -- ----------------------------------------------------------------------------
--- 6. Vincular tu cuenta real de Supervisor departamental (Supabase Auth)
---    Crea primero tu usuario en Supabase -> Authentication -> Users, copia su
---    UUID y ejecuta estas 2 sentencias reemplazando el UUID y correo:
+-- 6. Siguiente paso: crea las cuentas en Supabase -> Authentication -> Users
+--    y luego ejecuta `2026112903_vincular_cuentas_supabase.sql` para vincular
+--    automáticamente los 2 supervisores, 3 jefes, 3 cajeros y el cliente.
 -- ----------------------------------------------------------------------------
-/*
-INSERT INTO public.identidad_comercio (subject, tipo, nombre, correo, id_cliente)
-VALUES ('REEMPLAZAR-UUID-SUPERVISOR', 'personal', 'Supervisor Cochabamba', 'tu-correo@ejemplo.com', NULL)
-ON CONFLICT (subject) DO UPDATE SET tipo = 'personal', nombre = EXCLUDED.nombre, correo = EXCLUDED.correo;
-
-INSERT INTO public.supervisor_departamento (id_departamento, subject)
-VALUES ('cochabamba', 'REEMPLAZAR-UUID-SUPERVISOR')
-ON CONFLICT (id_departamento) DO UPDATE SET subject = EXCLUDED.subject;
-*/
 
 COMMIT;
