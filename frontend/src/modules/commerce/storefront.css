@@ -48,6 +48,8 @@
 .vf-branch > svg:last-child { margin-left: -24px; pointer-events: none; color: #93C5FD; }
 .vf-track { color: #93C5FD; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
 .vf-track:hover { color: #FFFFFF; }
+.vf-scroll-track { height: 2px; width: 100%; background: rgb(255 255 255 / 7%); overflow: hidden; }
+.vf-scroll-progress { height: 100%; width: 100%; transform-origin: left center; transform: scaleX(0); background: linear-gradient(90deg, #154CC7 0%, #3B82F6 55%, #93C5FD 100%); will-change: transform; }
 
 .vf-main { padding: 0; }
 .vf-alerts { padding-block: 16px 8px; background: #FFFFFF; }
@@ -75,8 +77,8 @@
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(64% 58% at 50% 24%, rgb(2 8 24 / 15%) 0%, rgb(2 8 24 / 58%) 100%),
-    linear-gradient(180deg, rgb(6 10 22 / 64%) 0%, rgb(6 10 22 / 20%) 48%, rgb(12 14 20 / 0%) 86%, rgb(12 14 20 / 82%) 100%);
+    radial-gradient(58% 48% at 50% 24%, rgb(1 8 30 / 16%) 0%, rgb(1 8 30 / 0%) 78%),
+    linear-gradient(180deg, rgb(2 8 28 / 28%) 0%, rgb(2 8 28 / 6%) 46%, rgb(12 14 20 / 0%) 88%, rgb(12 14 20 / 56%) 100%);
   pointer-events: none;
 }
 .vf-hero-copy {

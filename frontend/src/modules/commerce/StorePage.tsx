@@ -4,6 +4,8 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowDown, Box, Check, ChevronDown, CircleDot, CreditCard, Grid2X2, MapPin, Milk, Package, PackageCheck, Plus, Search, ShieldCheck, ShoppingBag, SlidersHorizontal, Trash2, Truck, UserRound, X } from 'lucide-react'
 import { useAuth } from '../access/public'
 import { Button } from '../../shared/ui/Button'
+import { WaveBackdrop } from '../../shared/ui/WaveBackdrop'
+import { smoothScrollToElement } from '../../shared/lib/smooth-scroll'
 import { customerLoginPath, customerOrdersPath, money, query, useCheckout, useResource, type Branch, type Identity, type Line, type Modality, type Order, type Product, type Zone } from './api'
 import { productMedia } from './product-media'
 import { Message, SignOut } from './shared'
@@ -96,6 +98,7 @@ export function StorePage() {
   const cartOpen = params.get('carrito') === '1'
   const catalogHeading = useRef<HTMLHeadingElement>(null)
   const cartTitle = useRef<HTMLHeadingElement>(null)
+  const progressBarRef = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState(loadBasket)
   const [nextBranch, setNextBranch] = useState(0)
   const [search, setSearch] = useState('')
@@ -151,6 +154,21 @@ export function StorePage() {
   }
 
   useEffect(() => { document.title = 'VitaFarma · Farmacia en línea' }, [])
+  useEffect(() => {
+    const updateProgress = () => {
+      if (!progressBarRef.current) return
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight)
+      const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll))
+      progressBarRef.current.style.transform = `scaleX(${ratio})`
+    }
+    updateProgress()
+    window.addEventListener('scroll', updateProgress, { passive: true })
+    window.addEventListener('resize', updateProgress, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', updateProgress)
+      window.removeEventListener('resize', updateProgress)
+    }
+  }, [])
   useEffect(() => {
     try { sessionStorage.setItem(basketKey, JSON.stringify(draft)) } catch { /* El carrito de esta página sigue disponible. */ }
   }, [draft])
@@ -248,6 +266,9 @@ export function StorePage() {
         </label>
         {!userId && <Link to={customerOrdersPath} className="vf-track">Seguir mis pedidos</Link>}
       </div></div>
+      <div className="vf-scroll-track" aria-hidden="true">
+        <div ref={progressBarRef} className="vf-scroll-progress" />
+      </div>
     </header>
     <main className="vf-main">
       {(branches.error || branches.data?.length === 0 || nextBranch !== 0) && (
@@ -262,22 +283,23 @@ export function StorePage() {
         </div>
       )}
       <section className="vf-hero" aria-labelledby="vf-title">
-        <img
-          className="vf-hero-wave"
-          src="/images/hero-wave.webp"
-          alt=""
-          width={1600}
-          height={900}
-          fetchPriority="high"
-          decoding="async"
-        />
+        <WaveBackdrop imgClassName="vf-hero-wave" priority intensity="hero" />
         <div className="vf-hero-vignette" aria-hidden="true" />
         <div className="vf-wrap vf-hero-copy">
           <span className="vf-hero-eyebrow">{branch ? `${branch.nombre}${branch.ciudad ? ` · ${branch.ciudad}` : ''}` : 'CADENA FARMACÉUTICA VITAFARMA'}</span>
           <h1 id="vf-title">Tu farmacia<br />en línea.</h1>
-          <p>Consulta medicamentos con precios reales por sucursal para retirar con código o recibir en casa.</p>
+          <p>Consulta medicamentos con precios accesibles por sucursal para retirar con código o recibir en casa.</p>
           <div className="vf-hero-cta">
-            <a className="vf-hero-primary" href="#store-products">Ver productos <ArrowDown size={16} aria-hidden /></a>
+            <a
+              className="vf-hero-primary"
+              href="#store-products"
+              onClick={event => {
+                event.preventDefault()
+                smoothScrollToElement(catalogHeading.current, { offset: 145, durationMs: 820 })
+              }}
+            >
+              Ver productos <ArrowDown size={16} aria-hidden />
+            </a>
             <Link className="vf-hero-secondary" to={userId ? customerOrdersPath : customerLoginPath}>
               {userId ? 'Mis pedidos' : 'Iniciar sesión'}
             </Link>

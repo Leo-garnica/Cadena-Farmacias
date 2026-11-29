@@ -3,6 +3,7 @@ import { Link, Navigate, useSearchParams } from 'react-router'
 import { CheckCircle2, Eye, EyeOff, LockKeyhole, PackageCheck, ShieldCheck, Truck, UserRoundPlus } from 'lucide-react'
 import { accessErrorMessage, useAuth } from '../access/public'
 import { Button } from '../../shared/ui/Button'
+import { WaveBackdrop } from '../../shared/ui/WaveBackdrop'
 import { customerOrdersPath, operationsPath, send, staffLoginPath, storePath, useAction, useResource, type Branch, type Identity, type StaffApplication } from './api'
 import { Back, CommerceFrame, Heading, Message, SignOut } from './shared'
 import './account-access.css'
@@ -92,7 +93,7 @@ export function CustomerLoginPage() {
   return <main className="customer-access">
     <a className="skip-link" href="#customer-form">Ir al formulario</a>
     <section className="customer-access-story" aria-labelledby="customer-title">
-      <img className="customer-access-wave" src="/images/hero-wave.webp" alt="" width={1600} height={900} decoding="async" />
+      <WaveBackdrop imgClassName="customer-access-wave" priority={false} intensity="panel" />
       <div className="customer-access-vignette" aria-hidden="true" />
       <div className="customer-access-copy">
         <Link to="/" className="customer-wordmark" aria-label="VitaFarma, inicio"><span aria-hidden="true">✚</span>VitaFarma</Link>

@@ -1,6 +1,8 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowDown, ArrowRight, ArrowUp, Boxes, CalendarDays, MapPin, PackageSearch, ShoppingBag, Truck } from 'lucide-react'
+import { WaveBackdrop } from '../../shared/ui/WaveBackdrop'
+import { smoothScrollToElement, smoothScrollToTop } from '../../shared/lib/smooth-scroll'
 import './landing.css'
 
 const topics = [
@@ -17,6 +19,7 @@ const shopTopics = [
 
 export function LandingPage({ brand, loginPath, commerce = false }: { brand: ReactNode; loginPath: string; commerce?: boolean }) {
   useEffect(() => { document.title = 'VitaFarma · Mostrador' }, [])
+  const guideHeading = useRef<HTMLHeadingElement>(null)
   const staffLogin = loginPath + '?siguiente=%2Foperaciones'
 
   return <div className="mostrador" id="inicio">
@@ -28,20 +31,23 @@ export function LandingPage({ brand, loginPath, commerce = false }: { brand: Rea
           <Link to="/tienda/entrar">Mi cuenta</Link>
           <Link to={staffLogin}>Iniciar sesión <span className="mostrador-staff-label"> · Personal</span></Link>
           <Link to="/equipo/solicitar" className="mostrador-request">Solicitar ingreso</Link>
-        </nav> : <nav aria-label="Portada"><a href="#consultas">Qué puedes consultar <ArrowDown size={15} aria-hidden="true" /></a></nav>}
+        </nav> : <nav aria-label="Portada"><a href="#consultas" onClick={event => {
+          event.preventDefault()
+          smoothScrollToElement(guideHeading.current, { offset: 24, durationMs: 760 })
+        }}>Qué puedes consultar <ArrowDown size={15} aria-hidden="true" /></a></nav>}
       </div>
     </header>
     <main id="presentacion" tabIndex={-1}>
       <section className="mostrador-hero-band">
         <div className="mostrador-photo" aria-hidden="true">
-          <img src="/images/hero-wave.webp" alt="" width={1600} height={900} fetchPriority="high" decoding="async" />
+          <WaveBackdrop imgClassName="mostrador-wave-img" priority intensity="hero" />
         </div>
         <div className="mostrador-hero-vignette" aria-hidden="true" />
         <div className="mostrador-frame mostrador-hero">
           <div className="mostrador-intro">
             <span className="mostrador-eyebrow">{commerce ? 'CADENA FARMACÉUTICA' : 'SISTEMA DE MOSTRADOR'}</span>
             <h1>{commerce ? 'Tu farmacia, más cerca.' : 'El inventario, desde el mostrador.'}</h1>
-            <p>{commerce ? 'Encuentra productos en tu sucursal, pide para retirar o consulta si puedes recibir tu compra en casa.' : 'Un espacio para el equipo de farmacia. Encuentra productos y revisa sus existencias y lotes por sucursal.'}</p>
+            <p>{commerce ? 'Encuentra productos con precios accesibles en tu sucursal, pide para retirar o consulta si puedes recibir tu compra en casa.' : 'Un espacio para el equipo de farmacia. Encuentra productos y revisa sus existencias y lotes por sucursal.'}</p>
             <Link className="mostrador-enter" to={commerce ? '/tienda' : loginPath}>
               {commerce ? 'Explorar la tienda' : 'Acceso del personal'} <ArrowRight size={20} aria-hidden="true" />
             </Link>
@@ -51,7 +57,7 @@ export function LandingPage({ brand, loginPath, commerce = false }: { brand: Rea
       <section className="mostrador-guide" aria-labelledby="consultas">
         <div className="mostrador-frame mostrador-guide-layout">
           <div className="mostrador-guide-intro">
-            <h2 id="consultas" tabIndex={-1}>{commerce ? 'Cómo comprar' : 'Qué puedes consultar'}</h2>
+            <h2 id="consultas" ref={guideHeading} tabIndex={-1}>{commerce ? 'Cómo comprar' : 'Qué puedes consultar'}</h2>
             <p>{commerce ? 'Puedes recorrer el catálogo sin iniciar sesión. Elige cómo recibir tu pedido antes de confirmar.' : 'Ingresa con tu cuenta de personal y selecciona la sucursal que necesitas revisar.'}</p>
           </div>
           <dl className="mostrador-topics">
@@ -63,6 +69,9 @@ export function LandingPage({ brand, loginPath, commerce = false }: { brand: Rea
         </div>
       </section>
     </main>
-    <footer className="mostrador-footer-band"><div className="mostrador-frame mostrador-footer"><span>VitaFarma</span><a href="#inicio">Volver al inicio <ArrowUp size={14} aria-hidden="true" /></a></div></footer>
+    <footer className="mostrador-footer-band"><div className="mostrador-frame mostrador-footer"><span>VitaFarma</span><a href="#inicio" onClick={event => {
+      event.preventDefault()
+      smoothScrollToTop(680)
+    }}>Volver al inicio <ArrowUp size={14} aria-hidden="true" /></a></div></footer>
   </div>
 }

@@ -1,0 +1,39 @@
+.vf-wave-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #010824;
+}
+
+.vf-wave-poster,
+.vf-wave-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center bottom;
+  display: block;
+  pointer-events: none;
+}
+
+.vf-wave-backdrop--panel .vf-wave-poster,
+.vf-wave-backdrop--panel .vf-wave-video {
+  object-position: 62% bottom;
+}
+
+.vf-wave-video {
+  opacity: 0;
+  transition: opacity 280ms ease-out;
+}
+
+.vf-wave-video.is-ready {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vf-wave-video {
+    display: none;
+  }
+}

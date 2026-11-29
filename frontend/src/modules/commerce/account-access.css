@@ -30,7 +30,7 @@
 .customer-access-vignette {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgb(6 10 22 / 78%) 0%, rgb(6 10 22 / 46%) 54%, rgb(6 10 22 / 34%) 100%);
+  background: linear-gradient(180deg, rgb(1 8 30 / 48%) 0%, rgb(1 8 30 / 26%) 54%, rgb(1 8 30 / 14%) 100%);
   pointer-events: none;
 }
 

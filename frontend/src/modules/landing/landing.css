@@ -39,8 +39,8 @@
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(64% 58% at 50% 24%, rgb(2 8 24 / 14%) 0%, rgb(2 8 24 / 58%) 100%),
-    linear-gradient(180deg, rgb(6 10 22 / 64%) 0%, rgb(6 10 22 / 22%) 50%, rgb(12 14 20 / 76%) 100%);
+    radial-gradient(58% 48% at 50% 24%, rgb(1 8 30 / 16%) 0%, rgb(1 8 30 / 0%) 78%),
+    linear-gradient(180deg, rgb(2 8 28 / 28%) 0%, rgb(2 8 28 / 6%) 46%, rgb(12 14 20 / 0%) 88%, rgb(12 14 20 / 56%) 100%);
   pointer-events: none;
 }
 .mostrador-hero {
