@@ -41,7 +41,7 @@ function remoteCommerceConnection(env: NodeJS.ProcessEnv): CommerceConnection | 
       (key === 'sslmode' && value === 'verify-full') || (key === 'pgbouncer' && value === 'true'),
     )
     if (!hasStrictTls || !onlyAllowedParams) return null
-    const ca = env.VITAFARMA_DB_SSL_CA?.trim()
+    const ca = env.VITAFARMA_DB_SSL_CA?.trim().replace(/\\n/g, '\n')
     return {
       mode: 'remote',
       url,

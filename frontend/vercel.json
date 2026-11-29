@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/v1/:path*",
-      "destination": "https://vitafarma-api.vercel.app/api/v1/:path*"
+      "destination": "https://cadena-farmacias-backend-neon.vercel.app/api/v1/:path*"
     },
     { "source": "/tienda", "destination": "/index.html" },
     { "source": "/tienda/:path*", "destination": "/index.html" },

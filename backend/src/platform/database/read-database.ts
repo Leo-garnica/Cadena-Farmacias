@@ -15,14 +15,14 @@ function connection(raw?: string): PoolConfig | undefined {
     )) return
     const user = decodeURIComponent(url.username)
     if (/^(postgres|service_role|supabase_admin)(\.|$)/iu.test(user)) return
-    const ca = process.env.VITAFARMA_DB_SSL_CA?.trim()
+    const ca = process.env.VITAFARMA_DB_SSL_CA?.trim().replace(/\\n/g, '\n')
     return {
       host: url.hostname.replace(/^\[|\]$/g, ''), port: Number(url.port || 5432), database: url.pathname.slice(1),
       user, password: decodeURIComponent(url.password),
       ssl: !local || url.searchParams.get('sslmode') === 'verify-full'
         ? (ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true })
         : false,
-      max: 6, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10000, statement_timeout: 4000,
+      max: 6, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000, statement_timeout: 4000,
       query_timeout: 6000, application_name: 'vitafarma-lecturas',
     }
   } catch { return }
@@ -67,8 +67,10 @@ export class ReadDatabase implements OnApplicationShutdown {
       const result = await operation(client)
       await client.query('COMMIT')
       return result
-    } catch {
+    } catch (error) {
       discard = true
+      const err = error as { code?: string; message?: string } | null
+      console.error('[read-db]', err?.code ?? 'ERR', err?.message ?? 'unknown')
       throw new ServiceUnavailableException()
     } finally {
       // A discarded connection also terminates any unfinished transaction.
