@@ -262,25 +262,28 @@ test('catálogo renderiza imágenes reales sin fondo para cada medicamento y eli
   await expect(page.getByRole('heading', { name: 'Tu farmacia en línea.' })).toBeVisible()
   await expect(page.locator('.vf-product')).toHaveCount(12)
 
-  // Verificar ausencia total de los dibujos CSS anteriores y del modelo 3D
+  // Verificar ausencia total de los dibujos CSS anteriores y de cualquier vitrina/modelo 3D
   await expect(page.locator('.vf-pack-scene')).toHaveCount(0)
+  await expect(page.locator('.vf-stage3d')).toHaveCount(0)
   await expect(page.getByText('Ver envase 3D')).toHaveCount(0)
   await expect(page.locator('.commerce-preview')).toHaveCount(0)
   await expect(page.locator('.commerce-model')).toHaveCount(0)
 
-  // Decodificar y validar todas las imágenes de productos y el showcase 3D sin fondo
+  // Decodificar y validar el nuevo hero de onda cobalto y las 12 imágenes ovaladas de productos
   const imageReport = await page.evaluate(async () => {
-    const hero = document.querySelector<HTMLImageElement>('.vf-hero-stage img')!
+    const hero = document.querySelector<HTMLImageElement>('.vf-hero-wave')!
     await hero.decode()
     const productImgs = [...document.querySelectorAll<HTMLImageElement>('.vf-product-media img')]
     for (const img of productImgs) {
       img.loading = 'eager'
       await img.decode()
     }
+    const ovalRadius = getComputedStyle(document.querySelector('.vf-product-media')!).borderRadius
     return {
-      heroLoaded: hero.complete && hero.naturalWidth === 640 && hero.naturalHeight === 520,
+      heroLoaded: hero.complete && hero.naturalWidth === 1600 && hero.naturalHeight === 900,
       heroCurrentSrc: hero.currentSrc,
       productCount: productImgs.length,
+      ovalRadius,
       allLoaded: productImgs.every(img => img.complete && img.naturalWidth === 440 && img.naturalHeight === 340),
       uniqueSources: new Set(productImgs.map(img => new URL(img.src).pathname)).size,
       allUnderProductsDir: productImgs.every(img => new URL(img.src).pathname.startsWith('/images/productos/') && img.src.endsWith('.webp')),
@@ -288,25 +291,12 @@ test('catálogo renderiza imágenes reales sin fondo para cada medicamento y eli
   })
 
   expect(imageReport.heroLoaded).toBe(true)
-  expect(imageReport.heroCurrentSrc).toContain('/images/hero-3d/frasco-tabletas.webp')
+  expect(imageReport.heroCurrentSrc).toContain('/images/hero-wave.webp')
   expect(imageReport.productCount).toBe(12)
+  expect(imageReport.ovalRadius).toBe('999px')
   expect(imageReport.allLoaded).toBe(true)
   expect(imageReport.uniqueSources).toBe(12)
   expect(imageReport.allUnderProductsDir).toBe(true)
-
-  // Interacción 3D con cursor y cambio de medicamento en la vitrina del hero
-  const stage = page.locator('.vf-hero-stage .vf-stage3d')
-  const viewport = page.locator('.vf-hero-stage .vf-stage3d-viewport')
-  const box = (await viewport.boundingBox())!
-  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.25)
-  await expect(stage).toHaveAttribute('data-tilt-active', 'true')
-  const rx = await viewport.evaluate(el => getComputedStyle(el).getPropertyValue('--rx').trim())
-  expect(rx).not.toBe('0deg')
-
-  const capsulesTab = page.locator('.vf-hero-stage').getByRole('button', { name: 'Cápsulas 3D' })
-  await capsulesTab.click()
-  await expect(capsulesTab).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.vf-hero-stage img')).toHaveAttribute('src', '/images/hero-3d/capsulas-3d.webp')
   expect(errors).toEqual([])
 })
 
@@ -534,17 +524,10 @@ for (const width of [360, 768, 1280]) {
       for (const img of imgs) { img.loading = 'eager'; await img.decode() }
     })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    const copyBox = await page.locator('.vf-hero-copy').boundingBox()
-    const stageBox = await page.locator('.vf-hero-stage').boundingBox()
-    if (width >= 768) {
-      expect(stageBox!.x).toBeGreaterThanOrEqual(copyBox!.x + copyBox!.width - 2)
-    } else {
-      expect(stageBox!.y).toBeGreaterThanOrEqual(copyBox!.y + copyBox!.height - 2)
-    }
-    // Movimiento reducido mantiene la vitrina 3D fija ante el puntero
-    const vp = (await page.locator('.vf-hero-stage .vf-stage3d-viewport').boundingBox())!
-    await page.mouse.move(vp.x + vp.width * 0.75, vp.y + vp.height * 0.3)
-    await expect(page.locator('.vf-hero-stage .vf-stage3d')).toHaveAttribute('data-tilt-active', 'false')
+    const heroBox = await page.locator('.vf-hero').boundingBox()
+    const statementBox = await page.locator('.vf-statement-band').boundingBox()
+    expect(heroBox!.height).toBeGreaterThan(260)
+    expect(statementBox!.y).toBeGreaterThanOrEqual(heroBox!.y + heroBox!.height - 2)
     await page.screenshot({ path: info.outputPath(`tienda-${width}.png`), fullPage: true })
 
     await page.keyboard.press('Tab')
@@ -599,6 +582,7 @@ test('capturas visuales de acceso cliente, portal personal, pedidos y operacione
   await seedAuth(page)
   await page.goto(`${commerceOrigin}/operaciones`)
   await expect(page.getByRole('heading', { name: 'Operaciones de sucursal' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Pedido #601' })).toBeVisible()
   await page.screenshot({ path: info.outputPath('operaciones-pedidos-1280.png'), fullPage: true })
 
   await page.getByRole('button', { name: 'Historial de ventas' }).click()
