@@ -1,10 +1,10 @@
 import 'reflect-metadata'
+import type { INestApplication } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { AppModule } from '../../app.module.js'
 import { ApiExceptionFilter } from './api-exception.filter.js'
 
-export async function createApplication() {
-  const app = await NestFactory.create(AppModule, { logger: false })
+export function configureApplication<T extends INestApplication>(app: T): T {
   const server = app.getHttpAdapter().getInstance() as { disable?: (setting: string) => void }
   server.disable?.('x-powered-by')
   server.disable?.('etag')
@@ -17,4 +17,9 @@ export async function createApplication() {
   })
   app.enableShutdownHooks()
   return app
+}
+
+export async function createApplication() {
+  const app = await NestFactory.create(AppModule, { logger: false })
+  return configureApplication(app)
 }
