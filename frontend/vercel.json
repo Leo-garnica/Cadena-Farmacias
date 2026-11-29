@@ -1,0 +1,33 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/v1/:path*",
+      "destination": "https://vitafarma-api.vercel.app/api/v1/:path*"
+    },
+    { "source": "/tienda", "destination": "/index.html" },
+    { "source": "/tienda/:path*", "destination": "/index.html" },
+    { "source": "/operaciones", "destination": "/index.html" },
+    { "source": "/operaciones/:path*", "destination": "/index.html" },
+    { "source": "/equipo/:path*", "destination": "/index.html" },
+    { "source": "/inventario", "destination": "/index.html" },
+    { "source": "/inventario/:path*", "destination": "/index.html" },
+    { "source": "/indicadores", "destination": "/index.html" },
+    { "source": "/indicadores/:path*", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/images/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    }
+  ]
+}

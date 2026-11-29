@@ -13,22 +13,22 @@ interface BranchAccess {
 }
 
 const supervisorBranches = `
-  SELECT f.id_farmacia AS id, f.nombre, d.name AS departamento,
+  SELECT f.id_farmacia AS id, f.nombre, d.nombre AS departamento,
     'supervisor' AS rol, NULL::int AS "empleadoId"
-  FROM commerce.department_supervisor sp
-  JOIN commerce.department d ON d.id = sp.department
-  JOIN commerce.city_department cd ON cd.department = d.id
-  JOIN public.farmacia f ON f.id_ciudad = cd.city
+  FROM public.supervisor_departamento sp
+  JOIN public.departamento d ON d.id_departamento = sp.id_departamento
+  JOIN public.ciudad_departamento cd ON cd.id_departamento = d.id_departamento
+  JOIN public.farmacia f ON f.id_ciudad = cd.id_ciudad
   WHERE sp.subject = $1`
 const employeeBranches = `
-  SELECT f.id_farmacia AS id, f.nombre, d.name AS departamento,
-    s.role AS rol, s.employee AS "empleadoId"
-  FROM commerce.branch_staff s
-  JOIN public.farmacia f ON f.id_farmacia = s.branch
-  JOIN public.empleado e ON e.id_empleado = s.employee AND e.id_farmacia = s.branch
-  JOIN commerce.city_department cd ON cd.city = f.id_ciudad
-  JOIN commerce.department d ON d.id = cd.department
-  WHERE s.subject = $1 AND s.active`
+  SELECT f.id_farmacia AS id, f.nombre, d.nombre AS departamento,
+    s.rol AS rol, s.id_empleado AS "empleadoId"
+  FROM public.personal_sucursal s
+  JOIN public.farmacia f ON f.id_farmacia = s.id_farmacia
+  JOIN public.empleado e ON e.id_empleado = s.id_empleado AND e.id_farmacia = s.id_farmacia
+  JOIN public.ciudad_departamento cd ON cd.id_ciudad = f.id_ciudad
+  JOIN public.departamento d ON d.id_departamento = cd.id_departamento
+  WHERE s.subject = $1 AND s.activo`
 
 @Injectable()
 export class CommerceAccess {
@@ -46,17 +46,17 @@ export class CommerceAccess {
       if (result.rows[0]) return result.rows[0]
     }
     const result = await db.query<BranchAccess>(
-      employeeBranches + ' AND f.id_farmacia = $2 AND s.role = ANY($3::text[]) FOR SHARE OF s, e, f', [subject, branch, roles],
+      employeeBranches + ' AND f.id_farmacia = $2 AND s.rol = ANY($3::text[]) FOR SHARE OF s, e, f', [subject, branch, roles],
     )
     if (!result.rows[0]) throw new ForbiddenException()
     return result.rows[0]
   }
 
   async requireClient(db: PoolClient, subject: string) {
-    const result = await db.query<{ customer: number }>(
-      "SELECT customer FROM commerce.identity WHERE subject = $1 AND kind = 'cliente' FOR SHARE", [subject],
+    const result = await db.query<{ id_cliente: number }>(
+      "SELECT id_cliente FROM public.identidad_comercio WHERE subject = $1 AND tipo = 'cliente' FOR SHARE", [subject],
     )
     if (!result.rows[0]) throw new ForbiddenException()
-    return result.rows[0].customer
+    return result.rows[0].id_cliente
   }
 }
