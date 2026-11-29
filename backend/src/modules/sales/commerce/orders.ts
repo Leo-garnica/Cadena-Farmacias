@@ -10,12 +10,12 @@ type Mode = 'retiro' | 'envio'
 type Status = 'confirmado' | 'en_preparacion' | 'listo' | 'en_camino' | 'entregado' | 'cancelado' | 'devuelto'
 export type Action = 'tomar' | 'liberar' | 'preparar' | 'despachar' | 'entregar' | 'cancelar' | 'reasignar' | 'devolver'
 
-const projection = `p.id, p.farmacia, p.modalidad, p.estado, p.fecha, p.vence, p.asignado,
+const projection = `p.id_pedido AS id, p.id_farmacia AS farmacia, p.modalidad, p.estado, p.fecha, p.vence, p.asignado,
   p.total_centavos AS "totalCentavos", p.envio_centavos AS "envioCentavos",
-  p.cliente_sub, p.codigo_retiro, p.direccion, p.venta,
-  (SELECT jsonb_agg(jsonb_build_object('codigo', i.codigo, 'nombre', i.nombre,
-    'cantidad', i.cantidad, 'precioCentavos', i.precio_centavos) ORDER BY i.codigo)
-    FROM commerce.pedido_lineas i WHERE i.pedido=p.id) AS items`
+  p.cliente_sub, p.codigo_retiro, p.direccion, p.id_venta AS venta,
+  (SELECT jsonb_agg(jsonb_build_object('codigo', i.codigo_producto, 'nombre', i.nombre,
+    'cantidad', i.cantidad, 'precioCentavos', i.precio_centavos) ORDER BY i.codigo_producto)
+    FROM public.pedido_linea i WHERE i.id_pedido=p.id_pedido) AS items`
 
 function formatOrder(sub: string, row: Record<string, unknown>, saleRecord?: Record<string, unknown>) {
   const { cliente_sub, direccion, codigo_retiro, venta, vence, asignado, ...data } = row
@@ -42,13 +42,13 @@ async function orderViews(db: PoolClient, sub: string, rows: Record<string, unkn
 }
 
 async function orderById(db: PoolClient, sub: string, orderId: number) {
-  const { rows } = await db.query(`SELECT ${projection} FROM commerce.pedidos p WHERE p.id=$1`, [orderId])
+  const { rows } = await db.query(`SELECT ${projection} FROM public.pedido p WHERE p.id_pedido=$1`, [orderId])
   if (!rows.length) throw new NotFoundException()
   return orderView(db, sub, rows[0])
 }
 
 async function event(db: PoolClient, order: number, actor: string, action: Action | 'pagar', reason: string | null = null) {
-  await db.query('INSERT INTO commerce.eventos(pedido, actor, accion, motivo) VALUES ($1,$2,$3,$4)',
+  await db.query('INSERT INTO public.evento_pedido(id_pedido, actor, accion, motivo) VALUES ($1,$2,$3,$4)',
     [order, actor, action, reason])
 }
 
@@ -66,7 +66,7 @@ interface Checkout {
 export async function payOrder(db: PoolClient, sub: string, client: number, data: Checkout) {
   const { operacion, solicitud, farmacia, modalidad, zona, direccion, items, expected } = data
   await lockOperation(db, operacion)
-  const { rows } = await db.query('SELECT id, cliente_sub, solicitud FROM commerce.pedidos WHERE operacion=$1', [operacion])
+  const { rows } = await db.query('SELECT id_pedido AS id, cliente_sub, solicitud FROM public.pedido WHERE operacion=$1', [operacion])
   if (rows[0]) {
     if (rows[0].cliente_sub !== sub || rows[0].solicitud !== solicitud) throw new ConflictException()
     await expire(db, sub, null)
@@ -78,12 +78,12 @@ export async function payOrder(db: PoolClient, sub: string, client: number, data
   if (expected !== null && total !== expected) throw new ConflictException()
   const code = modalidad === 'retiro' ? randomInt(100_000, 1_000_000).toString() : null
   const result = await db.query<{ id: number }>(`
-    INSERT INTO commerce.pedidos(operacion,solicitud,cliente_sub,cliente_id,farmacia,modalidad,estado,vence,
-      total_centavos,envio_centavos,zona,direccion,codigo_retiro)
+    INSERT INTO public.pedido(operacion,solicitud,cliente_sub,id_cliente,id_farmacia,modalidad,estado,vence,
+      total_centavos,envio_centavos,id_zona,direccion,codigo_retiro)
     VALUES ($1,$2,$3,$4,$5,$6,'confirmado', clock_timestamp() + interval '24 hours',$7,$8,$9,$10,$11)
-    RETURNING id`, [operacion, solicitud, sub, client, farmacia, modalidad, total, shipping, zona, direccion, code])
+    RETURNING id_pedido AS id`, [operacion, solicitud, sub, client, farmacia, modalidad, total, shipping, zona, direccion, code])
   const order = result.rows[0].id
-  await db.query(`INSERT INTO commerce.pedido_lineas(pedido,codigo,nombre,cantidad,precio_centavos)
+  await db.query(`INSERT INTO public.pedido_linea(id_pedido,codigo_producto,nombre,cantidad,precio_centavos)
     SELECT $1, codigo, nombre, cantidad, precio
     FROM unnest($2::integer[], $3::text[], $4::integer[], $5::bigint[]) AS line(codigo, nombre, cantidad, precio)`, [
     order,
@@ -98,26 +98,26 @@ export async function payOrder(db: PoolClient, sub: string, client: number, data
 
 async function expire(db: PoolClient, customer: string | null, branch: number | null) {
   await db.query(`WITH vencidos AS (
-    UPDATE commerce.pedidos SET estado='cancelado', vence=NULL
-    WHERE ($1::uuid IS NULL OR cliente_sub=$1) AND ($2::int IS NULL OR farmacia=$2) AND vence <= clock_timestamp()
-      AND estado IN ('confirmado','en_preparacion','listo') RETURNING id
-  ) INSERT INTO commerce.eventos(pedido, accion, motivo)
-    SELECT id,'caducar','Se agotó el plazo de preparación o retiro' FROM vencidos`, [customer, branch])
+    UPDATE public.pedido SET estado='cancelado', vence=NULL
+    WHERE ($1::uuid IS NULL OR cliente_sub=$1) AND ($2::int IS NULL OR id_farmacia=$2) AND vence <= clock_timestamp()
+      AND estado IN ('confirmado','en_preparacion','listo') RETURNING id_pedido
+  ) INSERT INTO public.evento_pedido(id_pedido, accion, motivo)
+    SELECT id_pedido,'caducar','Se agotó el plazo de preparación o retiro' FROM vencidos`, [customer, branch])
 }
 
 export async function ownOrders(db: PoolClient, sub: string, first?: string) {
   await expire(db, sub, null)
-  const { rows } = await db.query(`SELECT ${projection} FROM commerce.pedidos p WHERE p.cliente_sub=$1
-    ORDER BY p.fecha DESC, p.id DESC LIMIT $2 OFFSET $3`, [sub, pageSize, offset(first)])
+  const { rows } = await db.query(`SELECT ${projection} FROM public.pedido p WHERE p.cliente_sub=$1
+    ORDER BY p.fecha DESC, p.id_pedido DESC LIMIT $2 OFFSET $3`, [sub, pageSize, offset(first)])
   return orderViews(db, sub, rows, true)
 }
 
 export async function branchQueue(db: PoolClient, sub: string, branch: number, finalizados: boolean, first?: string) {
   await expire(db, null, branch)
   const estados = finalizados ? ['en_camino', 'entregado', 'devuelto'] : ['confirmado', 'en_preparacion', 'listo', 'en_camino']
-  const { rows } = await db.query(`SELECT ${projection} FROM commerce.pedidos p
-    WHERE p.farmacia=$1 AND p.estado = ANY($2::text[])
-    ORDER BY CASE WHEN $3 THEN p.fecha END DESC, p.fecha, p.id
+  const { rows } = await db.query(`SELECT ${projection} FROM public.pedido p
+    WHERE p.id_farmacia=$1 AND p.estado = ANY($2::text[])
+    ORDER BY CASE WHEN $3 THEN p.fecha END DESC, p.fecha, p.id_pedido
     LIMIT $4 OFFSET $5`, [branch, estados, finalizados, pageSize, offset(first)])
   return orderViews(db, sub, rows, false)
 }
@@ -139,9 +139,10 @@ interface LockedOrder {
 
 export async function changeOrder(db: PoolClient, access: CommerceAccess, sub: string, orderId: number, data: Change) {
   const { accion, codigoRetiro, motivo, empleadoSub } = data
-  const { rows } = await db.query<LockedOrder>(`SELECT id, cliente_sub, cliente_id, farmacia, modalidad, estado,
-    asignado, codigo_retiro, venta, total_centavos, (vence IS NULL OR vence > clock_timestamp()) AS vigente
-    FROM commerce.pedidos WHERE id=$1 FOR UPDATE`, [orderId])
+  const { rows } = await db.query<LockedOrder>(`SELECT id_pedido AS id, cliente_sub, id_cliente AS cliente_id,
+    id_farmacia AS farmacia, modalidad, estado, asignado, codigo_retiro, id_venta AS venta, total_centavos,
+    (vence IS NULL OR vence > clock_timestamp()) AS vigente
+    FROM public.pedido WHERE id_pedido=$1 FOR UPDATE`, [orderId])
   const order = rows[0]
   if (!order) throw new NotFoundException()
   const owner = order.cliente_sub === sub
@@ -215,8 +216,8 @@ export async function changeOrder(db: PoolClient, access: CommerceAccess, sub: s
         if (state !== 'listo' || (accion === 'despachar' && !shipping)) throw new ConflictException()
         if (!shipping && codigoRetiro !== order.codigo_retiro) throw new ConflictException()
         const purchased = (await db.query<Omit<Line, 'precioCentavos'> & { precioCentavos: string }>(`
-          SELECT codigo, nombre, cantidad, precio_centavos::text AS "precioCentavos"
-          FROM commerce.pedido_lineas WHERE pedido=$1 ORDER BY codigo`, [orderId])).rows
+          SELECT codigo_producto AS codigo, nombre, cantidad, precio_centavos::text AS "precioCentavos"
+          FROM public.pedido_linea WHERE id_pedido=$1 ORDER BY codigo_producto`, [orderId])).rows
         const stock = await lockInventory(db, order.farmacia, purchased, orderId)
         const lines = purchased.map((line, index) => ({
           ...line, precioCentavos: Number(line.precioCentavos), lote: stock[index].lote,
@@ -229,9 +230,9 @@ export async function changeOrder(db: PoolClient, access: CommerceAccess, sub: s
       break
     }
   }
-  const updated = await db.query(`UPDATE commerce.pedidos SET estado=$2, asignado=$3, venta=$4,
+  const updated = await db.query(`UPDATE public.pedido SET estado=$2, asignado=$3, id_venta=$4,
     vence=CASE WHEN $5 THEN NULL WHEN $6::interval IS NOT NULL THEN clock_timestamp()+$6::interval ELSE vence END
-    WHERE id=$1 AND (vence IS NULL OR vence > clock_timestamp())`, [orderId, next, assignee, saleId, clearExpiry, expiresIn])
+    WHERE id_pedido=$1 AND (vence IS NULL OR vence > clock_timestamp())`, [orderId, next, assignee, saleId, clearExpiry, expiresIn])
   if (!updated.rowCount) throw new ConflictException()
   await event(db, orderId, sub, accion, motivo)
   return orderById(db, sub, orderId)

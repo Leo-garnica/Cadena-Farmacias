@@ -14,6 +14,26 @@ export async function lockOperation(db: PoolClient, key: string) {
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 928))', [key])
 }
 
+export async function setAuditActorIfAvailable(db: PoolClient, empleadoId?: number | null) {
+  let actorId: number | null = null
+  if (empleadoId) {
+    const byEmp = await db.query<{ id_usuario: number }>(
+      'SELECT id_usuario FROM public.usuario WHERE id_empleado=$1 LIMIT 1', [empleadoId],
+    )
+    actorId = byEmp.rows[0]?.id_usuario ?? null
+  }
+  if (actorId === null && process.env.VITAFARMA_T3_USER_ID && /^\d+$/u.test(process.env.VITAFARMA_T3_USER_ID)) {
+    actorId = Number(process.env.VITAFARMA_T3_USER_ID)
+  }
+  if (actorId === null) {
+    const fallback = await db.query<{ id_usuario: number }>('SELECT id_usuario FROM public.usuario ORDER BY id_usuario LIMIT 1')
+    actorId = fallback.rows[0]?.id_usuario ?? null
+  }
+  if (actorId !== null) {
+    await db.query("SELECT set_config('vitafarma.id_usuario', $1::text, true)", [actorId])
+  }
+}
+
 export async function branches(db: PoolClient) {
   const { rows } = await db.query(`SELECT f.id_farmacia AS id, f.nombre, c.nombre AS ciudad, f.direccion
     FROM public.farmacia f LEFT JOIN public.ciudad c USING (id_ciudad)
@@ -32,8 +52,8 @@ export async function catalog(db: PoolClient, farmacia: number, query: string, f
     LEFT JOIN public.lote l ON l.id_lote=s.id_lote
     LEFT JOIN LATERAL (
       SELECT sum(i.cantidad)::integer AS cantidad
-      FROM commerce.pedido_lineas i JOIN commerce.pedidos b ON b.id=i.pedido
-      WHERE b.farmacia=$1 AND i.codigo=p.codigo_producto AND b.estado IN ${activeStates} AND b.vence > clock_timestamp()
+      FROM public.pedido_linea i JOIN public.pedido b ON b.id_pedido=i.id_pedido
+      WHERE b.id_farmacia=$1 AND i.codigo_producto=p.codigo_producto AND b.estado IN ${activeStates} AND b.vence > clock_timestamp()
     ) r ON true
     WHERE p.precio_venta > 0 AND
       ($2='' OR position(lower($2) in lower(concat(p.nombre, ' ', p.codigo_producto, ' ', p.presentacion))) > 0)
@@ -42,13 +62,13 @@ export async function catalog(db: PoolClient, farmacia: number, query: string, f
 }
 
 export async function deliveryZones(db: PoolClient, farmacia: number) {
-  return (await db.query(`SELECT id, nombre, envio_centavos AS "envioCentavos", plazo
-    FROM commerce.zonas WHERE farmacia=$1 ORDER BY id`, [farmacia])).rows
+  return (await db.query(`SELECT id_zona AS id, nombre, envio_centavos AS "envioCentavos", plazo
+    FROM public.zona_envio WHERE id_farmacia=$1 ORDER BY id_zona`, [farmacia])).rows
 }
 
 export async function deliveryFee(db: PoolClient, farmacia: number, zone: number) {
   const { rows } = await db.query<{ envio_centavos: number }>(
-    'SELECT envio_centavos FROM commerce.zonas WHERE farmacia=$1 AND id=$2', [farmacia, zone],
+    'SELECT envio_centavos FROM public.zona_envio WHERE id_farmacia=$1 AND id_zona=$2', [farmacia, zone],
   )
   if (!rows.length) throw new ConflictException()
   return rows[0].envio_centavos
@@ -58,9 +78,9 @@ export async function deliveryFee(db: PoolClient, farmacia: number, zone: number
 async function reserved(db: PoolClient, farmacia: number, codigo: number, exclude?: number) {
   const { rows } = await db.query<{ cantidad: number }>(`
     SELECT COALESCE(sum(i.cantidad), 0)::integer AS cantidad
-    FROM commerce.pedidos p JOIN commerce.pedido_lineas i ON i.pedido=p.id
-    WHERE p.farmacia=$1 AND i.codigo=$2 AND p.estado IN ${activeStates} AND p.vence > clock_timestamp()
-      AND ($3::integer IS NULL OR p.id <> $3::integer)`, [farmacia, codigo, exclude ?? null])
+    FROM public.pedido p JOIN public.pedido_linea i ON i.id_pedido=p.id_pedido
+    WHERE p.id_farmacia=$1 AND i.codigo_producto=$2 AND p.estado IN ${activeStates} AND p.vence > clock_timestamp()
+      AND ($3::integer IS NULL OR p.id_pedido <> $3::integer)`, [farmacia, codigo, exclude ?? null])
   return rows[0].cantidad
 }
 
@@ -79,11 +99,11 @@ export async function lockInventory(db: PoolClient, farmacia: number, items: Ite
   if (rows.length !== items.length) throw new ConflictException()
   // Read active reservations in a separate statement after all stock locks are acquired so READ COMMITTED sees newly committed holds.
   const reservedRows = (await db.query<{ codigo: number; cantidad: number }>(`
-    SELECT i.codigo, COALESCE(sum(i.cantidad), 0)::integer AS cantidad
-    FROM commerce.pedidos p JOIN commerce.pedido_lineas i ON i.pedido=p.id
-    WHERE p.farmacia=$1 AND i.codigo = ANY($2::integer[]) AND p.estado IN ${activeStates} AND p.vence > clock_timestamp()
-      AND ($3::integer IS NULL OR p.id <> $3::integer)
-    GROUP BY i.codigo`, [farmacia, codes, exclude ?? null])).rows
+    SELECT i.codigo_producto AS codigo, COALESCE(sum(i.cantidad), 0)::integer AS cantidad
+    FROM public.pedido p JOIN public.pedido_linea i ON i.id_pedido=p.id_pedido
+    WHERE p.id_farmacia=$1 AND i.codigo_producto = ANY($2::integer[]) AND p.estado IN ${activeStates} AND p.vence > clock_timestamp()
+      AND ($3::integer IS NULL OR p.id_pedido <> $3::integer)
+    GROUP BY i.codigo_producto`, [farmacia, codes, exclude ?? null])).rows
   const reservedByCode = new Map(reservedRows.map(row => [row.codigo, row.cantidad]))
   const stockByCode = new Map(rows.map(row => [row.codigo, row]))
   return items.map(item => {
@@ -95,8 +115,9 @@ export async function lockInventory(db: PoolClient, farmacia: number, items: Ite
 }
 
 export async function stockMovements(db: PoolClient, farmacia: number, first?: string) {
-  return (await db.query(`SELECT id, farmacia, codigo, cantidad, motivo, fecha, actor FROM commerce.movimientos
-    WHERE farmacia=$1 ORDER BY fecha DESC, id DESC LIMIT $2 OFFSET $3`, [farmacia, pageSize, offset(first)])).rows
+  return (await db.query(`SELECT id_movimiento AS id, id_farmacia AS farmacia, codigo_producto AS codigo,
+    cantidad, motivo, fecha, actor FROM public.movimiento_stock
+    WHERE id_farmacia=$1 ORDER BY fecha DESC, id_movimiento DESC LIMIT $2 OFFSET $3`, [farmacia, pageSize, offset(first)])).rows
 }
 
 interface Adjustment { operacion: string; farmacia: number; codigo: number; cantidad: number; motivo: string; solicitud: string }
@@ -104,8 +125,9 @@ interface Adjustment { operacion: string; farmacia: number; codigo: number; cant
 export async function adjustStock(db: PoolClient, sub: string, data: Adjustment) {
   const { operacion, farmacia, codigo, cantidad, motivo, solicitud } = data
   await lockOperation(db, operacion)
-  const previous = (await db.query(`SELECT id, farmacia, codigo, cantidad, motivo, fecha, actor, solicitud
-    FROM commerce.movimientos WHERE operacion=$1`, [operacion])).rows[0]
+  const previous = (await db.query(`SELECT id_movimiento AS id, id_farmacia AS farmacia, codigo_producto AS codigo,
+    cantidad, motivo, fecha, actor, solicitud
+    FROM public.movimiento_stock WHERE operacion=$1`, [operacion])).rows[0]
   if (previous) {
     const { solicitud: original, ...movement } = previous
     if (movement.actor !== sub || original !== solicitud) throw new ConflictException()
@@ -114,6 +136,7 @@ export async function adjustStock(db: PoolClient, sub: string, data: Adjustment)
   if (!(await db.query('SELECT FROM public.producto WHERE codigo_producto=$1 FOR SHARE', [codigo])).rowCount) {
     throw new NotFoundException()
   }
+  await setAuditActorIfAvailable(db, null)
   // Insert a zero row for an unstocked product so concurrent first adjustments share a lock.
   await db.query(`INSERT INTO public.stock(id_farmacia,codigo_producto,cantidad) VALUES ($1,$2,0)
     ON CONFLICT (id_farmacia,codigo_producto) DO NOTHING`, [farmacia, codigo])
@@ -123,7 +146,8 @@ export async function adjustStock(db: PoolClient, sub: string, data: Adjustment)
   if (balance > 2_147_483_647 || balance < await reserved(db, farmacia, codigo)) throw new ConflictException()
   await db.query('UPDATE public.stock SET cantidad=$3 WHERE id_farmacia=$1 AND codigo_producto=$2',
     [farmacia, codigo, balance])
-  return (await db.query(`INSERT INTO commerce.movimientos(farmacia,codigo,cantidad,motivo,actor,operacion,solicitud)
-    VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, farmacia, codigo, cantidad, motivo, fecha, actor`,
+  return (await db.query(`INSERT INTO public.movimiento_stock(id_farmacia,codigo_producto,cantidad,motivo,actor,operacion,solicitud)
+    VALUES ($1,$2,$3,$4,$5,$6,$7)
+    RETURNING id_movimiento AS id, id_farmacia AS farmacia, codigo_producto AS codigo, cantidad, motivo, fecha, actor`,
   [farmacia, codigo, cantidad, motivo, sub, operacion, solicitud])).rows[0]
 }

@@ -9,12 +9,19 @@ function connection(raw?: string): PoolConfig | undefined {
     const url = new URL(raw)
     if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.username || !url.password || !/^\/[\w-]+$/.test(url.pathname) || url.hash) return
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-    if ([...url.searchParams].some(([key, value]) => key !== 'sslmode' || !(value === 'verify-full' || (local && value === 'disable')))) return
+    if ([...url.searchParams].some(([key, value]) =>
+      !((key === 'sslmode' && (value === 'verify-full' || (local && value === 'disable')))
+        || (!local && key === 'pgbouncer' && value === 'true')),
+    )) return
     const user = decodeURIComponent(url.username)
     if (/^(postgres|service_role|supabase_admin)(\.|$)/iu.test(user)) return
+    const ca = process.env.VITAFARMA_DB_SSL_CA?.trim()
     return {
       host: url.hostname.replace(/^\[|\]$/g, ''), port: Number(url.port || 5432), database: url.pathname.slice(1),
-      user, password: decodeURIComponent(url.password), ssl: !local || url.searchParams.get('sslmode') === 'verify-full' ? { rejectUnauthorized: true } : false,
+      user, password: decodeURIComponent(url.password),
+      ssl: !local || url.searchParams.get('sslmode') === 'verify-full'
+        ? (ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true })
+        : false,
       max: 6, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10000, statement_timeout: 4000,
       query_timeout: 6000, application_name: 'vitafarma-lecturas',
     }
