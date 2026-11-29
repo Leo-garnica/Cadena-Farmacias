@@ -1,7 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowDown, ArrowRight, ArrowUp, Boxes, CalendarDays, MapPin, PackageSearch, ShoppingBag, Truck } from 'lucide-react'
-import { Showcase3D } from '../../shared/ui/Showcase3D'
 import './landing.css'
 
 const topics = [
@@ -34,17 +33,18 @@ export function LandingPage({ brand, loginPath, commerce = false }: { brand: Rea
     </header>
     <main id="presentacion" tabIndex={-1}>
       <section className="mostrador-hero-band">
+        <div className="mostrador-photo" aria-hidden="true">
+          <img src="/images/hero-wave.webp" alt="" width={1600} height={900} fetchPriority="high" decoding="async" />
+        </div>
+        <div className="mostrador-hero-vignette" aria-hidden="true" />
         <div className="mostrador-frame mostrador-hero">
           <div className="mostrador-intro">
-            <span className="mostrador-eyebrow">{commerce ? 'FARMACIA VITAFARMA' : 'SISTEMA DE MOSTRADOR'}</span>
+            <span className="mostrador-eyebrow">{commerce ? 'CADENA FARMACÉUTICA' : 'SISTEMA DE MOSTRADOR'}</span>
             <h1>{commerce ? 'Tu farmacia, más cerca.' : 'El inventario, desde el mostrador.'}</h1>
             <p>{commerce ? 'Encuentra productos en tu sucursal, pide para retirar o consulta si puedes recibir tu compra en casa.' : 'Un espacio para el equipo de farmacia. Encuentra productos y revisa sus existencias y lotes por sucursal.'}</p>
             <Link className="mostrador-enter" to={commerce ? '/tienda' : loginPath}>
               {commerce ? 'Explorar la tienda' : 'Acceso del personal'} <ArrowRight size={20} aria-hidden="true" />
             </Link>
-          </div>
-          <div className="mostrador-photo">
-            <Showcase3D variant="hero" />
           </div>
         </div>
       </section>

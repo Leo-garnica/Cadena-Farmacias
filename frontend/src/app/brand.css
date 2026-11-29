@@ -1,5 +1,5 @@
-.brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--font-heading); font-size: 25px; font-weight: 800; letter-spacing: -.7px; }
-.brand__period { color: var(--accent-lime); }
-.brand__symbol { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid rgb(201 242 123 / 36%); background: rgb(201 242 123 / 12%); border-radius: 10px 10px 10px 3px; }
-.brand__symbol span { position: relative; width: 16px; height: 6px; background: var(--accent-lime); border-radius: 1.5px; }
-.brand__symbol span::after { content: ''; position: absolute; width: 6px; height: 16px; top: -5px; left: 5px; background: var(--accent-lime); border-radius: 1.5px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--font-heading); font-size: 24px; font-weight: 800; letter-spacing: -.65px; }
+.brand__period { color: #60A5FA; }
+.brand__symbol { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid rgb(255 255 255 / 26%); background: rgb(29 107 255 / 18%); border-radius: 50%; }
+.brand__symbol span { position: relative; width: 15px; height: 5px; background: #FFFFFF; border-radius: 2px; }
+.brand__symbol span::after { content: ''; position: absolute; width: 5px; height: 15px; top: -5px; left: 5px; background: #FFFFFF; border-radius: 2px; }

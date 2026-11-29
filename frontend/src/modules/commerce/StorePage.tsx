@@ -4,7 +4,6 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowDown, Box, Check, ChevronDown, CircleDot, CreditCard, Grid2X2, MapPin, Milk, Package, PackageCheck, Plus, Search, ShieldCheck, ShoppingBag, SlidersHorizontal, Trash2, Truck, UserRound, X } from 'lucide-react'
 import { useAuth } from '../access/public'
 import { Button } from '../../shared/ui/Button'
-import { Showcase3D, type ShowcaseItem } from '../../shared/ui/Showcase3D'
 import { customerLoginPath, customerOrdersPath, money, query, useCheckout, useResource, type Branch, type Identity, type Line, type Modality, type Order, type Product, type Zone } from './api'
 import { productMedia } from './product-media'
 import { Message, SignOut } from './shared'
@@ -25,16 +24,9 @@ const quickSearches = [
 ] as const
 
 const trustPillars = [
-  { Icon: ShieldCheck, title: 'Stock real por sucursal', detail: 'Precios y existencias verificados en la farmacia que eliges.' },
-  { Icon: PackageCheck, title: 'Retiro rápido con código', detail: 'Preparamos tu pedido y te damos un código de 6 dígitos.' },
-  { Icon: Truck, title: 'Envío y seguimiento', detail: 'Consulta zonas habilitadas, tarifas claras y tu comprobante.' },
-] as const
-
-const showcaseTemplates = [
-  { id: 'frasco', src: '/images/hero-3d/frasco-tabletas.webp', label: 'Analgésicos', eyebrow: 'DESTACADO EN SUCURSAL', keyword: 'paracetamol', fallbackTitle: 'Tabletas y botiquín' },
-  { id: 'capsulas', src: '/images/hero-3d/capsulas-3d.webp', label: 'Cápsulas 3D', eyebrow: 'FÓRMULAS CLÍNICAS', keyword: 'protector', fallbackTitle: 'Cuidado y protección' },
-  { id: 'pro', src: '/images/hero-3d/capsulas-pro.webp', label: 'Cuidado diario', eyebrow: 'DISPONIBLE HOY', keyword: 'crema', fallbackTitle: 'Tratamiento diario' },
-  { id: 'gel', src: '/images/hero-3d/capsulas-gel.webp', label: 'Esenciales', eyebrow: 'BOTICA VITAFARMA', keyword: 'termómetro', fallbackTitle: 'Esenciales de hogar' },
+  { Icon: ShieldCheck, title: 'Stock real por sucursal', detail: 'Precios y existencias verificados en la farmacia que eliges antes de comprar.' },
+  { Icon: PackageCheck, title: 'Retiro rápido con código', detail: 'Preparamos tu pedido y te entregamos un código de 6 dígitos para retirar sin filas.' },
+  { Icon: Truck, title: 'Envío y seguimiento', detail: 'Consulta zonas habilitadas, tarifas claras y abre tus comprobantes en línea.' },
 ] as const
 
 const ProductCard = memo(function ProductCard({
@@ -50,7 +42,6 @@ const ProductCard = memo(function ProductCard({
   const limitReached = !product.disponible || quantity >= Math.min(99, product.disponible) || locked
   return <article className="vf-product">
     <div className="vf-product-media">
-      <div className="vf-product-halo" aria-hidden="true" />
       <img
         src={media.src}
         alt=""
@@ -69,8 +60,8 @@ const ProductCard = memo(function ProductCard({
         </span>
       </div>
       <h3>{product.nombre}</h3>
+      <strong className="vf-price">{money(product.precioCentavos)}</strong>
       <div className="vf-buy">
-        <strong>{money(product.precioCentavos)}</strong>
         <Button
           variant="secondary"
           aria-label={`Agregar ${product.nombre}`}
@@ -147,31 +138,6 @@ export function StorePage() {
     () => catalog.data?.slice().sort((a, b) => Number(b.disponible > 0) - Number(a.disponible > 0)),
     [catalog.data],
   )
-  const showcaseItems = useMemo<ShowcaseItem[]>(() => {
-    const list = products ?? []
-    return showcaseTemplates.map((template, index) => {
-      const matched = list.find(item => item.nombre.toLowerCase().includes(template.keyword)) ?? list[index]
-      if (!matched) {
-        return {
-          id: template.id,
-          src: template.src,
-          label: template.label,
-          eyebrow: template.eyebrow,
-          title: template.fallbackTitle,
-          meta: branch?.nombre ?? 'Sucursales VitaFarma',
-        }
-      }
-      return {
-        id: template.id,
-        src: template.src,
-        label: template.label,
-        eyebrow: template.eyebrow,
-        title: matched.nombre,
-        price: money(matched.precioCentavos),
-        meta: matched.disponible ? `${matched.disponible} en stock` : 'Consultar sucursal',
-      }
-    })
-  }, [products, branch?.nombre])
   const currentItems = useMemo(
     () => items.map(item => ({ ...item, ...availableProducts.get(item.codigo) })),
     [items, availableProducts],
@@ -283,19 +249,33 @@ export function StorePage() {
         {!userId && <Link to={customerOrdersPath} className="vf-track">Seguir mis pedidos</Link>}
       </div></div>
     </header>
-    <main className="vf-wrap vf-main">
-      {branches.error && <Message type="error" retry={branches.refresh}>{branches.error}</Message>}
-      {branches.data?.length === 0 && <Message>Por el momento no hay sucursales habilitadas para comprar.</Message>}
-      {nextBranch !== 0 && <div className="commerce-confirm" role="alert">
-        <p>Al cambiar a {branchById.get(nextBranch)?.nombre} se vaciará tu carrito de {branch?.nombre}.</p>
-        <Button onClick={() => changeBranch(nextBranch)} disabled={locked}>Cambiar sucursal</Button>
-        <Button variant="ghost" onClick={() => setNextBranch(0)}>Mantener sucursal</Button>
-      </div>}
+    <main className="vf-main">
+      {(branches.error || branches.data?.length === 0 || nextBranch !== 0) && (
+        <div className="vf-wrap vf-alerts">
+          {branches.error && <Message type="error" retry={branches.refresh}>{branches.error}</Message>}
+          {branches.data?.length === 0 && <Message>Por el momento no hay sucursales habilitadas para comprar.</Message>}
+          {nextBranch !== 0 && <div className="commerce-confirm" role="alert">
+            <p>Al cambiar a {branchById.get(nextBranch)?.nombre} se vaciará tu carrito de {branch?.nombre}.</p>
+            <Button onClick={() => changeBranch(nextBranch)} disabled={locked}>Cambiar sucursal</Button>
+            <Button variant="ghost" onClick={() => setNextBranch(0)}>Mantener sucursal</Button>
+          </div>}
+        </div>
+      )}
       <section className="vf-hero" aria-labelledby="vf-title">
-        <div className="vf-hero-copy">
-          <span className="vf-hero-eyebrow">{branch ? `${branch.nombre}${branch.ciudad ? ` · ${branch.ciudad}` : ''}` : 'FARMACIA VITAFARMA'}</span>
+        <img
+          className="vf-hero-wave"
+          src="/images/hero-wave.webp"
+          alt=""
+          width={1600}
+          height={900}
+          fetchPriority="high"
+          decoding="async"
+        />
+        <div className="vf-hero-vignette" aria-hidden="true" />
+        <div className="vf-wrap vf-hero-copy">
+          <span className="vf-hero-eyebrow">{branch ? `${branch.nombre}${branch.ciudad ? ` · ${branch.ciudad}` : ''}` : 'CADENA FARMACÉUTICA VITAFARMA'}</span>
           <h1 id="vf-title">Tu farmacia<br />en línea.</h1>
-          <p>Elige tus productos con precios reales por sucursal para retirar con código o recibir en casa.</p>
+          <p>Consulta medicamentos con precios reales por sucursal para retirar con código o recibir en casa.</p>
           <div className="vf-hero-cta">
             <a className="vf-hero-primary" href="#store-products">Ver productos <ArrowDown size={16} aria-hidden /></a>
             <Link className="vf-hero-secondary" to={userId ? customerOrdersPath : customerLoginPath}>
@@ -303,55 +283,64 @@ export function StorePage() {
             </Link>
           </div>
         </div>
-        <div className="vf-hero-stage">
-          <Showcase3D items={showcaseItems} variant="hero" />
+      </section>
+      <section className="vf-statement-band" aria-label="Beneficios de VitaFarma">
+        <div className="vf-wrap">
+          <div className="vf-statement-head">
+            <h2>Una experiencia clara y rápida para tus compras de farmacia.</h2>
+            <p>Consulta existencias reales, prepara tu pedido desde cualquier dispositivo y sigue cada etapa en línea.</p>
+          </div>
+          <div className="vf-trust">
+            {trustPillars.map(({ Icon, title, detail }) => (
+              <div key={title} className="vf-trust-item">
+                <span className="vf-trust-icon" aria-hidden="true"><Icon size={20} strokeWidth={1.7} /></span>
+                <div>
+                  <strong>{title}</strong>
+                  <p>{detail}</p>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
-      <section className="vf-trust" aria-label="Beneficios de VitaFarma">
-        {trustPillars.map(({ Icon, title, detail }) => (
-          <div key={title} className="vf-trust-item">
-            <span className="vf-trust-icon" aria-hidden="true"><Icon size={19} strokeWidth={1.8} /></span>
+      <section aria-labelledby="store-products" className="vf-catalog-band">
+        <div className="vf-wrap vf-catalog">
+          <div className="vf-catalog-head">
             <div>
-              <strong>{title}</strong>
-              <p>{detail}</p>
+              <h2 id="store-products" ref={catalogHeading} tabIndex={-1}>{search ? 'Resultados de búsqueda' : 'Medicamentos y productos de salud'}</h2>
+              <p>{search ? `Productos que coinciden con «${search}»` : branch?.nombre}</p>
+            </div>
+            <div className="vf-quick" role="group" aria-label="Búsquedas por presentación">
+              {quickSearches.map(({ label, term, Icon }) => <button key={label} aria-pressed={term === search}
+                onClick={() => findProducts(term)}><Icon size={16} aria-hidden />{label}</button>)}
             </div>
           </div>
-        ))}
-      </section>
-      <section aria-labelledby="store-products" className="vf-catalog">
-        <div className="vf-catalog-head">
-          <div><h2 id="store-products" ref={catalogHeading} tabIndex={-1}>{search ? 'Resultados de búsqueda' : 'Catálogo de la sucursal'}</h2>
-            <p>{search ? `Productos que coinciden con «${search}»` : branch?.nombre}</p></div>
-          <div className="vf-quick" role="group" aria-label="Búsquedas por presentación">
-            {quickSearches.map(({ label, term, Icon }) => <button key={label} aria-pressed={term === search}
-              onClick={() => findProducts(term)}><Icon size={16} aria-hidden />{label}</button>)}
+          <div className={items.length >= 50 ? 'commerce-helper' : 'sr-only'} role="status">{notice}</div>
+          {catalog.loading && <Message>Consultando existencias…</Message>}
+          {catalog.error && <Message type="error" retry={catalog.refresh}>{catalog.error}</Message>}
+          {catalog.data?.length === 0 && <div className="vf-no-results"><SlidersHorizontal size={25} aria-hidden />
+            <p>{search ? 'No encontramos productos para esa búsqueda.' : offset ? 'Llegaste al final del catálogo.' : 'Esta sucursal aún no tiene productos en el catálogo.'}</p>
+            {search && <Button variant="secondary" onClick={() => findProducts('')}>Ver todos los productos</Button>}</div>}
+          <div className="vf-grid">
+            {products?.map((product, index) => (
+              <ProductCard
+                key={product.codigo}
+                product={product}
+                quantity={itemQuantities.get(product.codigo) ?? 0}
+                locked={locked}
+                priority={index < 4}
+                onAdd={update}
+              />
+            ))}
           </div>
+          {(offset > 0 || (catalog.data?.length ?? 0) >= pageSize) && <div className="commerce-pagination">
+            <Button variant="secondary" disabled={!offset} onClick={() => setOffset(value => Math.max(0, value - pageSize))}>Anterior</Button>
+            <Button variant="secondary" disabled={(catalog.data?.length ?? 0) < pageSize} onClick={() => setOffset(value => value + pageSize)}>Siguiente</Button>
+          </div>}
         </div>
-        <div className={items.length >= 50 ? 'commerce-helper' : 'sr-only'} role="status">{notice}</div>
-        {catalog.loading && <Message>Consultando existencias…</Message>}
-        {catalog.error && <Message type="error" retry={catalog.refresh}>{catalog.error}</Message>}
-        {catalog.data?.length === 0 && <div className="vf-no-results"><SlidersHorizontal size={25} aria-hidden />
-          <p>{search ? 'No encontramos productos para esa búsqueda.' : offset ? 'Llegaste al final del catálogo.' : 'Esta sucursal aún no tiene productos en el catálogo.'}</p>
-          {search && <Button variant="secondary" onClick={() => findProducts('')}>Ver todos los productos</Button>}</div>}
-        <div className="vf-grid">
-          {products?.map((product, index) => (
-            <ProductCard
-              key={product.codigo}
-              product={product}
-              quantity={itemQuantities.get(product.codigo) ?? 0}
-              locked={locked}
-              priority={index < 4}
-              onAdd={update}
-            />
-          ))}
-        </div>
-        {(offset > 0 || (catalog.data?.length ?? 0) >= pageSize) && <div className="commerce-pagination">
-          <Button variant="secondary" disabled={!offset} onClick={() => setOffset(value => Math.max(0, value - pageSize))}>Anterior</Button>
-          <Button variant="secondary" disabled={(catalog.data?.length ?? 0) < pageSize} onClick={() => setOffset(value => value + pageSize)}>Siguiente</Button>
-        </div>}
       </section>
     </main>
-    <footer className="vf-footer"><div className="vf-wrap"><span>VitaFarma</span>{userId && <SignOut />}</div></footer>
+    <footer className="vf-footer"><div className="vf-wrap"><span>VitaFarma · Cadena Farmacéutica</span>{userId && <SignOut />}</div></footer>
     <Dialog.Portal>
       <Dialog.Overlay className="drawer-overlay" />
       <Dialog.Content className="drawer drawer--right vf-cart-panel" onOpenAutoFocus={event => {
