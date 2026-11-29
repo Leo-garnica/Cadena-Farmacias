@@ -25,6 +25,21 @@ label { font-weight: 500; }
 .skip-link:focus { top: 12px; }
 .numeric { font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }
+
+@keyframes vf-cobalt-shimmer-a {
+  0%, 100% { opacity: 0.14; transform: translate3d(-4%, -5%, 0) scale(0.94); }
+  24% { opacity: 0.96; transform: translate3d(2%, 3%, 0) scale(1.06); }
+  48% { opacity: 0.10; transform: translate3d(6%, -4%, 0) scale(0.92); }
+  76% { opacity: 0.88; transform: translate3d(-2%, 4%, 0) scale(1.04); }
+}
+
+@keyframes vf-cobalt-shimmer-b {
+  0%, 100% { opacity: 0.86; transform: translate3d(3%, 4%, 0) scale(1.05); }
+  28% { opacity: 0.08; transform: translate3d(-5%, -4%, 0) scale(0.92); }
+  58% { opacity: 0.96; transform: translate3d(5%, -2%, 0) scale(1.07); }
+  84% { opacity: 0.14; transform: translate3d(-2%, 5%, 0) scale(0.95); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0ms !important; scroll-behavior: auto !important; }
 }
