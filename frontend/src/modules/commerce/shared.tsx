@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ArrowLeft, Check, Clock3, LogOut, PackageCheck, Sprout, Truck } from 'lucide-react'
+import { ArrowLeft, Check, Clock3, LogOut, PackageCheck, Truck } from 'lucide-react'
 import { useAuth } from '../access/public'
 import { Button } from '../../shared/ui/Button'
 import { dateLabel, money, type DetailLine, type Order, type OrderStatus } from './api'
@@ -21,7 +21,7 @@ export function CommerceFrame({ area, children, actions }: { area: string; child
     <a className="skip-link" href="#commerce-main">Saltar al contenido</a>
     <header className="commerce-header">
       <div className="commerce-wrap commerce-header-row">
-        <Link className="commerce-brand" to="/" aria-label="VitaFarma, inicio"><span><Sprout size={22} aria-hidden /></span> VitaFarma</Link>
+        <Link className="commerce-brand" to="/" aria-label="VitaFarma, inicio"><span aria-hidden="true">✚</span> VitaFarma</Link>
         <span className="commerce-area">{area}</span>
         {actions && <nav aria-label={area} className="commerce-header-actions">{actions}</nav>}
       </div>

@@ -3,27 +3,9 @@ import { Link, Navigate, useSearchParams } from 'react-router'
 import { CheckCircle2, Eye, EyeOff, LockKeyhole, PackageCheck, ShieldCheck, Truck, UserRoundPlus } from 'lucide-react'
 import { accessErrorMessage, useAuth } from '../access/public'
 import { Button } from '../../shared/ui/Button'
-import { Showcase3D, type ShowcaseItem } from '../../shared/ui/Showcase3D'
 import { customerOrdersPath, operationsPath, send, staffLoginPath, storePath, useAction, useResource, type Branch, type Identity, type StaffApplication } from './api'
 import { Back, CommerceFrame, Heading, Message, SignOut } from './shared'
 import './account-access.css'
-
-const loginShowcase: readonly ShowcaseItem[] = [
-  {
-    id: 'login-capsulas',
-    src: '/images/hero-3d/capsulas-3d.webp',
-    label: 'Cápsulas',
-    eyebrow: 'TU CUENTA VITAFARMA',
-    title: 'Compra sin filas',
-  },
-  {
-    id: 'login-frasco',
-    src: '/images/hero-3d/frasco-tabletas.webp',
-    label: 'Botiquín',
-    eyebrow: 'STOCK EN LÍNEA',
-    title: 'Retiro garantizado',
-  },
-]
 
 const customerBenefits = [
   { Icon: ShieldCheck, text: 'Tu carrito guardado queda vinculado al iniciar sesión.' },
@@ -110,6 +92,8 @@ export function CustomerLoginPage() {
   return <main className="customer-access">
     <a className="skip-link" href="#customer-form">Ir al formulario</a>
     <section className="customer-access-story" aria-labelledby="customer-title">
+      <img className="customer-access-wave" src="/images/hero-wave.webp" alt="" width={1600} height={900} decoding="async" />
+      <div className="customer-access-vignette" aria-hidden="true" />
       <div className="customer-access-copy">
         <Link to="/" className="customer-wordmark" aria-label="VitaFarma, inicio"><span aria-hidden="true">✚</span>VitaFarma</Link>
         <span className="customer-access-pill">FARMACIA EN LÍNEA</span>
@@ -123,9 +107,7 @@ export function CustomerLoginPage() {
           ))}
         </ul>
       </div>
-      <div className="customer-access-stage">
-        <Showcase3D items={loginShowcase} variant="ambient" ariaLabel="Presentación 3D de medicamentos VitaFarma" />
-      </div>
+      <p className="customer-access-foot">VitaFarma · Cadena Farmacéutica</p>
     </section>
     <section className="customer-access-panel" id="customer-form" tabIndex={-1} aria-label="Acceso de clientes">
       <div className="customer-access-card">
