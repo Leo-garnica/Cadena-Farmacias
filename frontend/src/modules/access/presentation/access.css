@@ -1,22 +1,38 @@
 .login-layout { min-height: 100dvh; display: grid; grid-template-columns: 1.02fr 0.98fr; background: var(--background); }
 .login-story {
-  background:
-    radial-gradient(620px circle at 16% 10%, rgb(29 107 255 / 22%), transparent 55%),
-    radial-gradient(540px circle at 88% 88%, rgb(21 76 199 / 34%), transparent 60%),
-    linear-gradient(155deg, #060912 0%, #0C0E14 52%, #071A45 100%);
+  background: linear-gradient(155deg, #060912 0%, #0A0E1B 52%, #071A45 100%);
   color: #FFFFFF;
   display: flex;
   flex-direction: column;
   position: relative;
   overflow: hidden;
+  isolation: isolate;
   padding: 44px clamp(28px, 5vw, 76px);
 }
-.login-story::before {
+.login-story::before,
+.login-story::after {
   content: '';
   position: absolute;
-  inset: 0;
-  background: linear-gradient(65deg, transparent 52%, rgb(96 165 250 / 6%) 52%, rgb(96 165 250 / 6%) 70%, transparent 70%);
+  inset: -18%;
   pointer-events: none;
+  z-index: 0;
+  will-change: opacity, transform;
+}
+.login-story::before {
+  background:
+    radial-gradient(620px circle at 84% 80%, rgb(21 92 255 / 54%) 0%, rgb(14 66 212 / 22%) 42%, transparent 66%),
+    radial-gradient(460px circle at 24% 16%, rgb(18 116 255 / 32%) 0%, transparent 62%);
+  animation: vf-cobalt-shimmer-a 7.4s ease-in-out infinite;
+}
+.login-story::after {
+  background:
+    radial-gradient(540px circle at 18% 72%, rgb(18 76 238 / 46%) 0%, transparent 64%),
+    radial-gradient(480px circle at 78% 18%, rgb(29 124 255 / 38%) 0%, transparent 60%);
+  animation: vf-cobalt-shimmer-b 9.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-story::before { opacity: 0.72; transform: none; }
+  .login-story::after { opacity: 0.34; transform: none; }
 }
 .login-brand, .login-story__body, .login-story__footer { position: relative; z-index: 1; }
 .login-story__body { margin-block: auto; padding-block: 64px 36px; }

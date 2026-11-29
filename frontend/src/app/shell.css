@@ -3,14 +3,35 @@
   position: sticky;
   top: 0;
   height: 100dvh;
-  background:
-    radial-gradient(280px circle at 20% 0%, rgb(29 107 255 / 20%), transparent 60%),
-    linear-gradient(180deg, #090B10 0%, #0C0E14 58%, #0E1529 100%);
+  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(180deg, #080A11 0%, #0B0F1B 58%, #0C1838 100%);
   color: #FFFFFF;
   padding: 30px 18px 22px;
   border-right: 1px solid rgb(255 255 255 / 8%);
 }
-.sidebar-inner { display: flex; flex-direction: column; min-height: 100%; }
+.sidebar::before,
+.sidebar::after {
+  content: '';
+  position: absolute;
+  inset: -18%;
+  pointer-events: none;
+  z-index: 0;
+  will-change: opacity, transform;
+}
+.sidebar::before {
+  background: radial-gradient(320px circle at 24% 8%, rgb(21 96 255 / 44%) 0%, transparent 64%);
+  animation: vf-cobalt-shimmer-a 7.6s ease-in-out infinite;
+}
+.sidebar::after {
+  background: radial-gradient(340px circle at 82% 88%, rgb(24 114 255 / 40%) 0%, transparent 66%);
+  animation: vf-cobalt-shimmer-b 9.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar::before { opacity: 0.68; transform: none; }
+  .sidebar::after { opacity: 0.34; transform: none; }
+}
+.sidebar-inner { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100%; }
 .sidebar-brand { display: block; color: #FFFFFF; text-decoration: none; padding: 0 10px; margin-bottom: 44px; }
 .sidebar-label { color: #94A3B8; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; padding: 0 12px; margin-bottom: 12px; }
 .sidebar-nav { display: flex; flex-direction: column; gap: 8px; }
