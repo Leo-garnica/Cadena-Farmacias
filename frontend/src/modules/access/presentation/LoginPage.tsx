@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router'
-import { ArrowRight, Eye, EyeOff, ShieldCheck, Sprout } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react'
 import { Button } from '../../../shared/ui/Button'
 import { AsyncState } from '../../../shared/ui/AsyncState'
 import { useAuth, accessErrorMessage } from './auth-context'
@@ -53,7 +53,7 @@ export function LoginPage({ brand }: { brand: ReactNode }) {
         <span className="login-eyebrow">TU ESPACIO DE TRABAJO</span>
         <h1>Cuidar empieza<br /> por el orden.</h1>
         <p>Un lugar para acompañar el trabajo de tu equipo, cada día.</p>
-        <div className="login-emblem" aria-hidden="true"><Sprout size={76} strokeWidth={1} /><span /></div>
+        <div className="login-emblem" aria-hidden="true"><ShieldCheck size={72} strokeWidth={1.1} /><span /></div>
       </div>
       <p className="login-story__footer">VitaFarma · Cerca de tu equipo.</p>
     </section>}
