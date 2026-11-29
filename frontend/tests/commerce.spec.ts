@@ -260,7 +260,24 @@ test('catálogo renderiza imágenes reales sin fondo para cada medicamento y eli
   await page.goto('/')
   await expect(page).toHaveTitle('VitaFarma · Farmacia en línea')
   await expect(page.getByRole('heading', { name: 'Tu farmacia en línea.' })).toBeVisible()
+  await expect(page.getByText(/precios accesibles/i)).toBeVisible()
   await expect(page.locator('.vf-product')).toHaveCount(12)
+
+  // Verificar ola 3D de Blender en video continuo (sin líneas 2D superpuestas) y scroll suave
+  await expect(page.locator('.vf-hero .vf-wave-backdrop')).toHaveAttribute('data-wave-animated', 'true')
+  await expect(page.locator('.vf-wave-canvas')).toHaveCount(0)
+  const waveVideo = page.locator('.vf-hero .vf-wave-video')
+  await expect(waveVideo).toHaveCount(1)
+  const videoBox = await waveVideo.boundingBox()
+  expect(videoBox!.width).toBeGreaterThan(200)
+  expect(videoBox!.height).toBeGreaterThan(200)
+  const videoSources = await waveVideo.locator('source').evaluateAll(els =>
+    els.map(el => el.getAttribute('src')),
+  )
+  expect(videoSources).toEqual(['/images/hero-wave.webm', '/images/hero-wave.mp4'])
+  await page.getByRole('link', { name: 'Ver productos' }).click()
+  await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 2500 }).toBeGreaterThan(250)
+  await page.evaluate(() => window.scrollTo(0, 0))
 
   // Verificar ausencia total de los dibujos CSS anteriores y de cualquier vitrina/modelo 3D
   await expect(page.locator('.vf-pack-scene')).toHaveCount(0)
@@ -269,7 +286,7 @@ test('catálogo renderiza imágenes reales sin fondo para cada medicamento y eli
   await expect(page.locator('.commerce-preview')).toHaveCount(0)
   await expect(page.locator('.commerce-model')).toHaveCount(0)
 
-  // Decodificar y validar el nuevo hero de onda cobalto y las 12 imágenes ovaladas de productos
+  // Decodificar y validar el póster 3D de Blender y las 12 imágenes ovaladas de productos
   const imageReport = await page.evaluate(async () => {
     const hero = document.querySelector<HTMLImageElement>('.vf-hero-wave')!
     await hero.decode()
@@ -280,7 +297,7 @@ test('catálogo renderiza imágenes reales sin fondo para cada medicamento y eli
     }
     const ovalRadius = getComputedStyle(document.querySelector('.vf-product-media')!).borderRadius
     return {
-      heroLoaded: hero.complete && hero.naturalWidth === 1600 && hero.naturalHeight === 900,
+      heroLoaded: hero.complete && hero.naturalWidth === 1280 && hero.naturalHeight === 720,
       heroCurrentSrc: hero.currentSrc,
       productCount: productImgs.length,
       ovalRadius,
@@ -524,6 +541,8 @@ for (const width of [360, 768, 1280]) {
       for (const img of imgs) { img.loading = 'eager'; await img.decode() }
     })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await expect(page.locator('.vf-hero .vf-wave-backdrop')).toHaveAttribute('data-wave-animated', 'false')
+    await expect(page.locator('.vf-hero .vf-wave-video')).toHaveCount(0)
     const heroBox = await page.locator('.vf-hero').boundingBox()
     const statementBox = await page.locator('.vf-statement-band').boundingBox()
     expect(heroBox!.height).toBeGreaterThan(260)
