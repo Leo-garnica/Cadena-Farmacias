@@ -37,7 +37,8 @@ export class CommerceDatabase implements OnModuleDestroy {
     }
     const client = await this.pool.connect().catch((error: unknown) => {
       const err = error as { code?: string; message?: string } | null
-      console.error('[commerce-db:connect]', err?.code ?? 'ERR', err?.message ?? 'unknown')
+      const hasCa = Boolean(config.ssl && typeof config.ssl === 'object' && config.ssl.ca)
+      console.error('[commerce-db:connect]', err?.code ?? 'ERR', err?.message ?? 'unknown', `ca=${hasCa}`)
       throw new ServiceUnavailableException()
     })
     let discard = false

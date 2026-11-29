@@ -3,19 +3,45 @@ import pg, { type PoolClient, type PoolConfig } from 'pg'
 
 const readTables = ['farmacia', 'ciudad', 'categoria', 'producto', 'stock', 'lote', 'medicamento']
 
+function normalizeSslCa(raw?: string): string | undefined {
+  if (!raw) return undefined
+  const unescaped = raw.trim().replace(/^['"]|['"]$/g, '').replace(/\\n/g, '\n').replace(/\r\n/g, '\n')
+  if (!unescaped) return undefined
+  const blocks = [...unescaped.matchAll(/-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/g)]
+  if (!blocks.length) return unescaped
+  return blocks.map(match => {
+    const body = match[1].replace(/\s+/g, '')
+    const lines = body.match(/.{1,64}/g) ?? []
+    return `-----BEGIN CERTIFICATE-----\n${lines.join('\n')}\n-----END CERTIFICATE-----`
+  }).join('\n')
+}
+
 function connection(raw?: string): PoolConfig | undefined {
   try {
-    if (!raw) return
-    const url = new URL(raw)
-    if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.username || !url.password || !/^\/[\w-]+$/.test(url.pathname) || url.hash) return
+    const trimmed = raw?.trim()
+    if (!trimmed) {
+      if (process.env.VERCEL === '1') console.error('[read-db:config] missing DATABASE_URL')
+      return
+    }
+    const url = new URL(trimmed)
+    if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.username || !url.password || !/^\/[\w-]+$/.test(url.pathname) || url.hash) {
+      console.error('[read-db:config] invalid DATABASE_URL syntax (check password for # / @ ? %)')
+      return
+    }
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
     if ([...url.searchParams].some(([key, value]) =>
       !((key === 'sslmode' && (value === 'verify-full' || (local && value === 'disable')))
         || (!local && key === 'pgbouncer' && value === 'true')),
-    )) return
+    )) {
+      console.error('[read-db:config] invalid DATABASE_URL query params')
+      return
+    }
     const user = decodeURIComponent(url.username)
-    if (/^(postgres|service_role|supabase_admin)(\.|$)/iu.test(user)) return
-    const ca = process.env.VITAFARMA_DB_SSL_CA?.trim().replace(/\\n/g, '\n')
+    if (/^(postgres|service_role|supabase_admin)(\.|$)/iu.test(user)) {
+      console.error('[read-db:config] rejected privileged user')
+      return
+    }
+    const ca = normalizeSslCa(process.env.VITAFARMA_DB_SSL_CA)
     return {
       host: url.hostname.replace(/^\[|\]$/g, ''), port: Number(url.port || 5432), database: url.pathname.slice(1),
       user, password: decodeURIComponent(url.password),
@@ -25,7 +51,10 @@ function connection(raw?: string): PoolConfig | undefined {
       max: 6, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000, statement_timeout: 4000,
       query_timeout: 6000, application_name: 'vitafarma-lecturas',
     }
-  } catch { return }
+  } catch {
+    console.error('[read-db:config] failed to parse DATABASE_URL')
+    return
+  }
 }
 
 // Check effective privileges on the connection used by the request, including inherited grants.
@@ -70,7 +99,7 @@ export class ReadDatabase implements OnApplicationShutdown {
     } catch (error) {
       discard = true
       const err = error as { code?: string; message?: string } | null
-      console.error('[read-db]', err?.code ?? 'ERR', err?.message ?? 'unknown')
+      console.error('[read-db]', err?.code ?? 'ERR', err?.message ?? 'unknown', `ca=${Boolean(process.env.VITAFARMA_DB_SSL_CA?.trim())}`)
       throw new ServiceUnavailableException()
     } finally {
       // A discarded connection also terminates any unfinished transaction.

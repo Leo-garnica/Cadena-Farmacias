@@ -46,6 +46,7 @@ Guía paso a paso para publicar **toda la aplicación** (tienda pública, regist
 | `VITAFARMA_COMMERCE_DATABASE_URL` | Cadena del **Transaction Pooler** (puerto `6543`) con usuario `vf_gestion.izwlomjiggiftmkxjdts` y `?sslmode=verify-full&pgbouncer=true` |
 | `VITAFARMA_ACCESS_MAP` | `{}` o el mapa JSON de UUIDs con acceso a `/inventario` e `/indicadores` |
 | `VITAFARMA_T3_USER_ID` | `1` *(opcional; `id_usuario` en `public.usuario` para las bitácoras del Trabajo 3 si un empleado nuevo aún no tiene fila propia en `public.usuario`)* |
+| `VITAFARMA_DB_SSL_CA` | Contenido completo de `prod-ca-2021.crt` (descargado de **Supabase → Project Settings → Database → SSL Configuration → Download certificate**) para validar TLS estricto contra el pooler de Supabase en Node.js/Vercel |
 
 3. Despliega y verifica que respondan **HTTP 200**:
    - `https://<tu-api>.vercel.app/api/v1/health`
