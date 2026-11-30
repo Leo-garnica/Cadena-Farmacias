@@ -12,6 +12,10 @@ export type OrderAction = 'tomar' | 'liberar' | 'preparar' | 'despachar' | 'entr
 export interface Sale {
   id: number
   farmacia: number
+  farmaciaNombre?: string | null
+  farmaciaDireccion?: string | null
+  farmaciaCiudad?: string | null
+  clienteNombre?: string | null
   fecha: string
   canal: 'online' | 'presencial'
   totalCentavos: number
@@ -39,7 +43,51 @@ export interface Order {
 }
 export interface Ranking { farmacia: number; nombre: string; totalCentavos: number; unidades: number; ventas: number }
 export interface SalesHistory { ventas: Sale[]; ranking: Ranking[] }
-export interface StockMovement { id: number; farmacia: number; codigo: number; cantidad: number; motivo: string; fecha: string; actor: string }
+export interface StockMovement { id: number; farmacia: number; codigo: number; productoNombre?: string | null; cantidad: number; motivo: string; fecha: string; actor: string }
+export interface StockShipment {
+  id: number
+  farmacia: number
+  codigo: number
+  productoNombre: string
+  presentacion: string | null
+  cantidad: number
+  motivo: string
+  estado: 'pendiente' | 'recibido' | 'rechazado'
+  fechaEnvio: string
+  enviadoPor: string
+  enviadoPorNombre: string | null
+  resueltoPor: string | null
+  resueltoPorNombre: string | null
+  fechaResolucion: string | null
+  observacion: string | null
+}
+export interface Shift {
+  id: number
+  nombre: string
+  horaInicio: string
+  horaFin: string
+}
+export interface StaffShiftSummary extends Shift {
+  fechaInicio: string
+  fechaFin: string | null
+}
+export interface AssignedShift {
+  id: number
+  empleadoSub: string
+  empleadoNombre: string
+  empleadoRol: StaffRole
+  turnoId: number
+  turnoNombre: string
+  horaInicio: string
+  horaFin: string
+  fechaInicio: string
+  fechaFin: string | null
+  vigente?: boolean
+}
+export interface BranchShiftsResponse {
+  turnos: Shift[]
+  asignaciones: AssignedShift[]
+}
 export type StaffRole = 'supervisor' | 'jefe' | 'empleado'
 export const roles: Record<StaffRole, string> = { empleado: 'Empleado', jefe: 'Jefe de sucursal', supervisor: 'Supervisor departamental' }
 export interface StaffBranch { id: number; nombre: string; departamento: string; rol: StaffRole }
@@ -52,7 +100,17 @@ export interface StaffApplication {
   rol: 'empleado' | 'jefe'
   estado: 'pendiente' | 'aprobada' | 'rechazada'
 }
-export interface StaffMember { sub: string; nombre: string; correo: string; rol: StaffRole; sucursal: number; activo: boolean; sePuedeDesactivar: boolean }
+export interface StaffMember {
+  sub: string
+  nombre: string
+  correo: string
+  rol: StaffRole
+  sucursal: number
+  empleadoId?: number
+  activo: boolean
+  sePuedeDesactivar: boolean
+  turno?: StaffShiftSummary | null
+}
 
 export const storePath = '/tienda'
 export const customerLoginPath = '/tienda/entrar'

@@ -70,21 +70,50 @@ async function mockCommerceApi(context: BrowserContext, options: {
   let failOrderOnce = options.failFirstOrder ?? false
   const orders: OrderRecord[] = []
   const sales: Array<{
-    id: number; farmacia: number; fecha: string; canal: 'online' | 'presencial'
+    id: number; farmacia: number; farmaciaNombre?: string; farmaciaDireccion?: string; farmaciaCiudad?: string; clienteNombre?: string
+    fecha: string; canal: 'online' | 'presencial'
     totalCentavos: number; empleadoNombre: string; revertida?: boolean
     items: Array<{ codigo: number; nombre: string; cantidad: number; precioCentavos: number }>
   }> = [
     {
-      id: 700, farmacia: 1, fecha: '2026-11-20T14:00:00Z', canal: 'presencial', totalCentavos: 1200,
+      id: 700, farmacia: 1, farmaciaNombre: 'Sucursal Centro', farmaciaDireccion: 'Dirección de práctica A', farmaciaCiudad: 'Cochabamba',
+      clienteNombre: 'Cliente E2E', fecha: '2026-11-20T14:00:00Z', canal: 'presencial', totalCentavos: 1200,
       empleadoNombre: 'Caja Centro', items: [{ codigo: 101, nombre: 'Paracetamol', cantidad: 2, precioCentavos: 600 }],
     },
   ]
-  const movements: Array<{ id: number; farmacia: number; codigo: number; cantidad: number; motivo: string; fecha: string; actor: string }> = []
+  const movements: Array<{ id: number; farmacia: number; codigo: number; productoNombre?: string; cantidad: number; motivo: string; fecha: string; actor: string }> = []
+  const shipments: Array<{
+    id: number; farmacia: number; codigo: number; productoNombre: string; presentacion: string | null
+    cantidad: number; motivo: string; estado: 'pendiente' | 'recibido' | 'rechazado'; fechaEnvio: string
+    enviadoPor: string; enviadoPorNombre: string | null; resueltoPor: string | null; resueltoPorNombre: string | null
+    fechaResolucion: string | null; observacion: string | null
+  }> = [
+    {
+      id: 301, farmacia: 1, codigo: 101, productoNombre: 'Paracetamol', presentacion: 'Caja',
+      cantidad: 25, motivo: 'Reposición almacén central', estado: 'pendiente',
+      fechaEnvio: '2026-11-22T13:00:00Z', enviadoPor: 'sup-1', enviadoPorNombre: 'Supervisión Cochabamba',
+      resueltoPor: null, resueltoPorNombre: null, fechaResolucion: null, observacion: null,
+    },
+  ]
+  const turnos = [
+    { id: 1, nombre: 'Turno Mañana', horaInicio: '07:00', horaFin: '15:00' },
+    { id: 2, nombre: 'Turno Tarde', horaInicio: '15:00', horaFin: '23:00' },
+    { id: 3, nombre: 'Turno Noche', horaInicio: '23:00', horaFin: '07:00' },
+  ]
+  const asignaciones: Array<{
+    id: number; empleadoSub: string; empleadoNombre: string; empleadoRol: 'jefe' | 'empleado'
+    turnoId: number; turnoNombre: string; horaInicio: string; horaFin: string
+    fechaInicio: string; fechaFin: string | null; vigente: boolean
+  }> = []
   const requests: Array<{ id: number; nombre: string; correo: string; sucursal: number; rol: 'jefe' | 'empleado'; estado: 'pendiente' | 'aprobada' | 'rechazada' }> = [
     { id: 51, nombre: 'Nuevo Operador', correo: 'nuevo@vitafarma.test', sucursal: 1, rol: 'jefe', estado: 'pendiente' },
   ]
-  const staff = [
-    { sub: '22222222-2222-4222-8222-222222222222', nombre: 'Caja Centro', correo: 'caja.centro@vitafarma.test', rol: 'empleado' as const, sucursal: 1, activo: true, sePuedeDesactivar: true },
+  const staff: Array<{
+    sub: string; nombre: string; correo: string; rol: 'jefe' | 'empleado'; sucursal: number
+    activo: boolean; sePuedeDesactivar: boolean
+    turno?: { id: number; nombre: string; horaInicio: string; horaFin: string; fechaInicio: string; fechaFin: string | null } | null
+  }> = [
+    { sub: '22222222-2222-4222-8222-222222222222', nombre: 'Caja Centro', correo: 'caja.centro@vitafarma.test', rol: 'empleado', sucursal: 1, activo: true, sePuedeDesactivar: true, turno: null },
   ]
   const localCatalog = structuredClone(catalogByBranch)
 
@@ -216,9 +245,58 @@ async function mockCommerceApi(context: BrowserContext, options: {
     }
     if (path === '/stock' && method === 'POST') {
       const body = req.postDataJSON() as { farmacia: number; codigo: number; cantidad: number; motivo: string }
-      const entry = { id: movements.length + 1, farmacia: body.farmacia, codigo: body.codigo, cantidad: body.cantidad, motivo: body.motivo, fecha: '2026-11-22T16:20:00Z', actor: 'supervisor' }
+      const prod = (localCatalog[body.farmacia] ?? []).find(p => p.codigo === body.codigo)
+      const entry = { id: movements.length + 1, farmacia: body.farmacia, codigo: body.codigo, productoNombre: prod?.nombre, cantidad: body.cantidad, motivo: body.motivo, fecha: '2026-11-22T16:20:00Z', actor: 'jefe' }
       movements.unshift(entry)
       return route.fulfill({ status: 201, json: entry })
+    }
+    if (path === '/stock/envios' && method === 'GET') {
+      const branchId = Number(url.searchParams.get('farmacia') ?? '1')
+      return route.fulfill({ json: shipments.filter(s => s.farmacia === branchId) })
+    }
+    if (path === '/stock/envios' && method === 'POST') {
+      const body = req.postDataJSON() as { farmacia: number; codigo: number; cantidad: number; motivo: string }
+      const prod = (localCatalog[body.farmacia] ?? []).find(p => p.codigo === body.codigo)
+      const created = {
+        id: 300 + shipments.length + 1,
+        farmacia: body.farmacia,
+        codigo: body.codigo,
+        productoNombre: prod?.nombre ?? `Producto ${body.codigo}`,
+        presentacion: prod?.presentacion ?? null,
+        cantidad: body.cantidad,
+        motivo: body.motivo,
+        estado: 'pendiente' as const,
+        fechaEnvio: '2026-11-22T16:25:00Z',
+        enviadoPor: 'sup-1',
+        enviadoPorNombre: identity.nombre,
+        resueltoPor: null,
+        resueltoPorNombre: null,
+        fechaResolucion: null,
+        observacion: null,
+      }
+      shipments.unshift(created)
+      return route.fulfill({ status: 201, json: created })
+    }
+    if (/^\/stock\/envios\/\d+$/.test(path) && method === 'PATCH') {
+      const id = Number(path.split('/').pop())
+      const body = req.postDataJSON() as { estado: 'recibido' | 'rechazado'; observacion?: string }
+      const target = shipments.find(s => s.id === id)
+      if (!target) return route.fulfill({ status: 404, json: { message: 'No encontrado' } })
+      target.estado = body.estado
+      target.observacion = body.observacion ?? null
+      target.resueltoPor = 'jefe-1'
+      target.resueltoPorNombre = identity.nombre
+      target.fechaResolucion = '2026-11-22T16:30:00Z'
+      if (body.estado === 'recibido') {
+        const prod = (localCatalog[target.farmacia] ?? []).find(p => p.codigo === target.codigo)
+        if (prod) prod.disponible += target.cantidad
+        movements.unshift({
+          id: movements.length + 1, farmacia: target.farmacia, codigo: target.codigo,
+          productoNombre: target.productoNombre, cantidad: target.cantidad,
+          motivo: `Recepción envío #${target.id}: ${target.motivo}`, fecha: target.fechaResolucion, actor: 'jefe-1',
+        })
+      }
+      return route.fulfill({ json: target })
     }
     if (path === '/productos' && method === 'POST') {
       const body = req.postDataJSON() as { farmacia: number; categoria: number; nombre: string; presentacion: string; precioCentavos: number }
@@ -239,10 +317,35 @@ async function mockCommerceApi(context: BrowserContext, options: {
     if (path === '/accesos/personal' && method === 'GET') {
       return route.fulfill({ json: { personal: staff } })
     }
+    if (path === '/accesos/turnos' && method === 'GET') {
+      return route.fulfill({ json: { turnos, asignaciones } })
+    }
+    if (path === '/accesos/turnos/asignar' && method === 'POST') {
+      const body = req.postDataJSON() as { sucursal: number; empleadoSub: string; turnoId: number; fechaInicio: string; fechaFin?: string }
+      const emp = staff.find(s => s.sub === body.empleadoSub)
+      const shift = turnos.find(t => t.id === body.turnoId)
+      if (!emp || !shift) return route.fulfill({ status: 404, json: { message: 'No encontrado' } })
+      const assigned = {
+        id: 800 + asignaciones.length + 1,
+        empleadoSub: emp.sub,
+        empleadoNombre: emp.nombre,
+        empleadoRol: emp.rol,
+        turnoId: shift.id,
+        turnoNombre: shift.nombre,
+        horaInicio: shift.horaInicio,
+        horaFin: shift.horaFin,
+        fechaInicio: body.fechaInicio,
+        fechaFin: body.fechaFin ?? null,
+        vigente: true,
+      }
+      asignaciones.unshift(assigned)
+      emp.turno = { id: shift.id, nombre: shift.nombre, horaInicio: shift.horaInicio, horaFin: shift.horaFin, fechaInicio: body.fechaInicio, fechaFin: body.fechaFin ?? null }
+      return route.fulfill({ status: 201, json: assigned })
+    }
     return route.fulfill({ status: 404, json: { message: 'Ruta de comercio no simulada: ' + path } })
   })
 
-  return { operationIds, orders, sales, movements, requests }
+  return { operationIds, orders, sales, movements, shipments, requests, asignaciones }
 }
 
 async function seedAuth(page: Page) {
@@ -410,21 +513,41 @@ test('checkout completo: ingreso, envío con tarifa, reintento idempotente, comp
   expect(api.operationIds).toHaveLength(2)
   expect(api.operationIds[0]).toBe(api.operationIds[1])
 
-  // Redirección a Mis pedidos, código de retiro, comprobante y cancelación
+  // Redirección a Mis pedidos, código de retiro, comprobante sin recortes y cancelación
   await expect(page).toHaveURL(/\/tienda\/pedidos\?pedido=401/)
   const card = page.locator('#pedido-401')
   await expect(card.locator('.commerce-pickup-code strong')).toHaveText('654321')
-  await card.getByRole('button', { name: 'Ver comprobante' }).click()
+  await card.getByRole('button', { name: /Ver comprobante/ }).click()
   const receipt = page.getByRole('dialog')
   await expect(receipt).toBeVisible()
+  await expect(receipt).toContainText('Comprobante de compra / Factura')
+  await expect(receipt).toContainText('Sucursal Centro')
+  await expect(receipt).not.toContainText('Comprobante interno de práctica')
   await expect(receipt.getByRole('button', { name: /Imprimir/ })).toBeVisible()
+
+  // Verificar que ningún elemento del comprobante se recorte contra los bordes en pantalla
+  const noClip = await page.evaluate(() => {
+    const dlg = document.querySelector<HTMLDialogElement>('dialog.commerce-receipt[open]')!
+    const box = dlg.getBoundingClientRect()
+    const cells = [...dlg.querySelectorAll('.vf-receipt-table td, .vf-receipt-grand-total strong, .vf-receipt-footnote')]
+    return cells.every(el => {
+      const r = el.getBoundingClientRect()
+      return r.left >= box.left + 8 && r.right <= box.right - 8 && r.bottom <= box.bottom
+    })
+  })
+  expect(noClip).toBe(true)
+
   await receipt.getByRole('button', { name: 'Cerrar comprobante' }).click()
   await expect(receipt).toBeHidden()
 
   await card.getByRole('button', { name: 'Cancelar pedido' }).click()
   await card.getByRole('button', { name: 'Confirmar cancelación' }).click()
   await expect(card.getByText('Cancelado')).toBeVisible()
-  await expect(card.getByText('Pago de prueba revertido')).toBeVisible()
+  await expect(card.getByText('Importe revertido por cancelación o devolución')).toBeVisible()
+
+  // Cerrar sesión desde Mis pedidos siempre redirige a la portada principal /
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click()
+  await expect(page).toHaveURL(`${commerceOrigin}/`)
 })
 
 test('el carrito de invitado queda vinculado al cliente al volver del acceso', async ({ page, context }) => {
@@ -465,13 +588,13 @@ test('el enlace interno permite solicitar ingreso o abrir operaciones con una cu
   await expect(page.getByRole('button', { name: 'Caja presencial' })).toBeVisible()
 })
 
-test('operaciones de caja y pedidos: tomar, preparar, entregar y venta presencial', async ({ page, context }) => {
+test('operaciones de empleado: tomar, preparar, entregar, venta presencial y redirección al salir', async ({ page, context }) => {
   await seedAuth(page)
   const api = await mockCommerceApi(context, {
     identity: {
       tipo: 'personal',
-      nombre: 'Jefatura Centro',
-      sucursales: [{ id: 1, nombre: 'Sucursal Centro', departamento: 'Cochabamba', rol: 'jefe' }],
+      nombre: 'Caja Centro',
+      sucursales: [{ id: 1, nombre: 'Sucursal Centro', departamento: 'Cochabamba', rol: 'empleado' }],
     },
   })
   api.orders.push({
@@ -490,16 +613,64 @@ test('operaciones de caja y pedidos: tomar, preparar, entregar y venta presencia
   await orderCard.getByRole('button', { name: 'Confirmar retiro' }).click()
   await expect(orderCard.getByText('Entregado')).toBeVisible()
 
-  // Caja presencial (lazy-loaded)
+  // Caja presencial (exclusiva de empleado)
   await page.getByRole('button', { name: 'Caja presencial' }).click()
   await expect(page.getByRole('heading', { name: 'Caja presencial' })).toBeVisible()
   await page.getByRole('button', { name: 'Agregar Paracetamol' }).click()
   await page.getByRole('button', { name: 'Confirmar venta' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.getByRole('button', { name: 'Cerrar comprobante' }).click()
+
+  // Cerrar sesión redirige directo a /
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click()
+  await expect(page).toHaveURL(`${commerceOrigin}/`)
 })
 
-test('supervisión: historial con ranking, alta de producto y aprobación de personal', async ({ page, context }) => {
+test('jefe de sucursal: solo gestiona pedidos (sin caja ni historial), confirma envíos de stock y asigna turnos', async ({ page, context }) => {
+  await seedAuth(page)
+  const api = await mockCommerceApi(context, {
+    identity: {
+      tipo: 'personal',
+      nombre: 'Jefatura Centro',
+      sucursales: [{ id: 1, nombre: 'Sucursal Centro', departamento: 'Cochabamba', rol: 'jefe' }],
+    },
+  })
+  api.orders.push({
+    id: 510, farmacia: 1, modalidad: 'retiro', estado: 'confirmado', fecha: '2026-11-22T15:30:00Z',
+    totalCentavos: 600, envioCentavos: 0, pago: 'simulado',
+    items: [{ codigo: 101, nombre: 'Paracetamol', cantidad: 1, precioCentavos: 600 }],
+  })
+
+  await page.goto(`${commerceOrigin}/operaciones`)
+  await expect(page.getByRole('heading', { name: 'Operaciones de sucursal' })).toBeVisible()
+  // Jefe NO tiene Caja presencial ni Historial de ventas
+  await expect(page.getByRole('button', { name: 'Caja presencial' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Historial de ventas' })).toHaveCount(0)
+  // En Pedidos solo gestiona (no aparece Tomar pedido)
+  const orderCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Pedido #510' }) })
+  await expect(orderCard.getByRole('button', { name: 'Tomar pedido' })).toHaveCount(0)
+  await expect(orderCard.getByRole('button', { name: 'Cancelar pedido' })).toBeVisible()
+
+  // Confirmar envío de stock pendiente enviado por el supervisor
+  await page.getByRole('button', { name: 'Stock y catálogo' }).click()
+  await expect(page.getByText(/Envío #301 · Paracetamol/)).toBeVisible()
+  await page.getByRole('button', { name: 'Confirmar recepción' }).click()
+  await expect(page.getByText(/Recepción confirmada: envío #301/)).toBeVisible()
+
+  // Asignar turno de entrada/salida en Personal y horarios
+  await page.getByRole('button', { name: 'Personal y horarios' }).click()
+  await page.getByLabel('Empleado').selectOption('22222222-2222-4222-8222-222222222222')
+  await page.getByLabel('Turno (entrada – salida)').selectOption('1')
+  await page.getByRole('button', { name: 'Asignar turno' }).click()
+  await expect(page.getByText(/Turno asignado: Caja Centro · Turno Mañana \(07:00 – 15:00\)/)).toBeVisible()
+  await expect(page.getByRole('cell', { name: '07:00' })).toBeVisible()
+
+  // Cerrar sesión redirige directo a /
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click()
+  await expect(page).toHaveURL(`${commerceOrigin}/`)
+})
+
+test('supervisión: historial con ranking, envío de stock pendiente, alta de producto y personal', async ({ page, context }) => {
   await seedAuth(page)
   await mockCommerceApi(context, {
     identity: {
@@ -515,6 +686,12 @@ test('supervisión: historial con ranking, alta de producto y aprobación de per
   await expect(page.getByRole('cell', { name: 'Caja Centro' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Stock y catálogo' }).click()
+  await page.getByRole('combobox', { name: /Producto/ }).selectOption('101')
+  await page.getByLabel('Unidades a enviar').fill('15')
+  await page.getByLabel('Motivo / referencia de despacho').fill('Reposición urgente')
+  await page.getByRole('button', { name: 'Enviar reposición' }).click()
+  await expect(page.getByText(/pendiente de confirmación del jefe de sucursal/)).toBeVisible()
+
   await page.getByLabel('Nombre del producto').fill('Ibuprofeno 400 mg')
   await page.getByLabel('Presentación').fill('Caja')
   await page.getByLabel('Categoría').selectOption('1')
@@ -522,10 +699,14 @@ test('supervisión: historial con ranking, alta de producto y aprobación de per
   await page.getByRole('button', { name: 'Guardar producto' }).click()
   await expect(page.getByText(/Ibuprofeno 400 mg · código 100501/)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Personal y accesos' }).click()
+  await page.getByRole('button', { name: 'Personal y horarios' }).click()
   await expect(page.getByText('Nuevo Operador')).toBeVisible()
   await page.getByRole('button', { name: 'Aprobar' }).click()
   await expect(page.getByText('Solicitud aprobada.')).toBeVisible()
+
+  // Cerrar sesión redirige directo a /
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click()
+  await expect(page).toHaveURL(`${commerceOrigin}/`)
 })
 
 for (const width of [360, 768, 1280]) {
@@ -607,4 +788,57 @@ test('capturas visuales de acceso cliente, portal personal, pedidos y operacione
   await page.getByRole('button', { name: 'Historial de ventas' }).click()
   await expect(page.getByRole('heading', { name: 'Historial de ventas' })).toBeVisible()
   await page.screenshot({ path: info.outputPath('operaciones-historial-1280.png'), fullPage: true })
+
+  // Comprobante / factura en pantalla e impresión (sin recortes)
+  await page.getByRole('button', { name: 'Ver comprobante #700' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('comprobante-pantalla-1280.png') })
+  await page.emulateMedia({ media: 'print' })
+  await page.screenshot({ path: info.outputPath('comprobante-print-1280.png'), fullPage: true })
+  await page.emulateMedia({ media: 'screen' })
+  await page.getByRole('button', { name: 'Cerrar comprobante' }).click()
+})
+
+test('captura visual de Mis pedidos y comprobante cliente en Opción A', async ({ page, context }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await seedAuth(page)
+  const api = await mockCommerceApi(context, {
+    identity: { tipo: 'cliente', nombre: 'Ana Pérez', sucursales: [] },
+  })
+  api.orders.push(
+    {
+      id: 901, farmacia: 1, modalidad: 'retiro', estado: 'listo', fecha: '2026-11-29T16:34:00Z',
+      vence: '2026-12-02T16:34:00Z', totalCentavos: 1300, envioCentavos: 0, codigoRetiro: '654321', pago: 'simulado',
+      items: [
+        { codigo: 104, nombre: 'Venda elástica', cantidad: 1, precioCentavos: 500 },
+        { codigo: 107, nombre: 'Termómetro', cantidad: 1, precioCentavos: 800 },
+      ],
+      venta: {
+        id: 100002, farmacia: 1, fecha: '2026-11-29T16:34:00Z', canal: 'online', totalCentavos: 1300,
+        items: [
+          { codigo: 104, nombre: 'Venda elástica', cantidad: 1, precioCentavos: 500 },
+          { codigo: 107, nombre: 'Termómetro', cantidad: 1, precioCentavos: 800 },
+        ],
+      },
+    },
+    {
+      id: 902, farmacia: 1, modalidad: 'envio', estado: 'entregado', fecha: '2026-11-28T14:15:00Z',
+      totalCentavos: 2600, envioCentavos: 800, direccion: 'Av. América #420', pago: 'simulado',
+      items: [
+        { codigo: 101, nombre: 'Paracetamol', cantidad: 3, precioCentavos: 600 },
+      ],
+      venta: {
+        id: 100001, farmacia: 1, fecha: '2026-11-28T15:00:00Z', canal: 'online', totalCentavos: 2600,
+        items: [
+          { codigo: 101, nombre: 'Paracetamol', cantidad: 3, precioCentavos: 600 },
+        ],
+      },
+    },
+  )
+
+  await page.goto(`${commerceOrigin}/tienda/pedidos`)
+  await expect(page.getByRole('heading', { name: 'Mis pedidos y comprobantes' })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: info.outputPath('mis-pedidos-1280.png'), fullPage: true })
 })

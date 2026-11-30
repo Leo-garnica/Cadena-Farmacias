@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ConflictException } from '@nestjs/common'
+import { ConflictException, ForbiddenException } from '@nestjs/common'
 import { commerceConnection } from '../dist/modules/access/public.js'
-import { ownOrders, payOrder } from '../dist/modules/sales/commerce/orders.js'
+import { changeOrder, ownOrders, payOrder } from '../dist/modules/sales/commerce/orders.js'
 import { registerSale } from '../dist/modules/sales/commerce/sales.js'
-import { lockInventory } from '../dist/modules/sales/commerce/stock.js'
+import { createStockShipment, lockInventory, resolveStockShipment } from '../dist/modules/sales/commerce/stock.js'
 
 test('ownOrders loads linked sales in one batched query without N+1 roundtrips', async () => {
   const queries = []
@@ -30,12 +30,12 @@ test('ownOrders loads linked sales in one batched query without N+1 roundtrips',
           ],
         }
       }
-      if (sql.includes('FROM public.venta_comercio v WHERE v.id_venta = ANY')) {
+      if (sql.includes('FROM public.venta_comercio v') && sql.includes('v.id_venta = ANY')) {
         assert.deepEqual(params, [[101, 102]])
         return {
           rows: [
-            { id: 101, farmacia: 1, fecha: '2026-11-22T10:05:00Z', canal: 'online', totalCentavos: '1200', empleado: 'staff-1', pedido: 1, revertida: false, items: [] },
-            { id: 102, farmacia: 1, fecha: '2026-11-22T11:05:00Z', canal: 'online', totalCentavos: '500', empleado: 'staff-1', pedido: 2, revertida: false, items: [] },
+            { id: 101, farmacia: 1, farmaciaNombre: 'Sucursal Centro', farmaciaDireccion: 'Av. Principal', farmaciaCiudad: 'Cochabamba', clienteNombre: 'Ana Pérez', fecha: '2026-11-22T10:05:00Z', canal: 'online', totalCentavos: '1200', empleado: 'staff-1', pedido: 1, revertida: false, items: [] },
+            { id: 102, farmacia: 1, farmaciaNombre: 'Sucursal Centro', farmaciaDireccion: 'Av. Principal', farmaciaCiudad: 'Cochabamba', clienteNombre: 'Ana Pérez', fecha: '2026-11-22T11:05:00Z', canal: 'online', totalCentavos: '500', empleado: 'staff-1', pedido: 2, revertida: false, items: [] },
           ],
         }
       }
@@ -208,4 +208,84 @@ test('registerSale cooperates with academic Trabajo 3 triggers without double-de
     ),
     ConflictException,
   )
+})
+
+test('jefe solo gestiona pedidos: no puede tomar pedidos ni reasignarlos a otro jefe', async () => {
+  const lockedOrderRow = {
+    id: 50, cliente_sub: 'cust-1', cliente_id: 1, farmacia: 1, modalidad: 'retiro',
+    estado: 'confirmado', asignado: null, codigo_retiro: '123456', venta: null, total_centavos: '600', vigente: true,
+  }
+  const db = {
+    async query(sql) {
+      if (sql.includes('FROM public.pedido WHERE id_pedido=$1 FOR UPDATE')) return { rows: [lockedOrderRow], rowCount: 1 }
+      assert.fail('Unexpected query: ' + sql)
+    },
+  }
+  const access = {
+    async requireBranch(_db, _sub, _branch, roles) {
+      if (roles.includes('jefe')) return { id: 1, nombre: 'Sucursal Centro', departamento: 'Cochabamba', rol: 'jefe', empleadoId: 30004 }
+      throw new ForbiddenException()
+    },
+  }
+
+  await assert.rejects(
+    () => changeOrder(db, access, 'jefe-1', 50, { accion: 'tomar', codigoRetiro: null, motivo: null, empleadoSub: null }),
+    ForbiddenException,
+  )
+})
+
+test('envio_stock: supervisor crea envío pendiente sin alterar stock y jefe confirma recepción acreditando stock', async () => {
+  const queries = []
+  const db = {
+    async query(sql, params) {
+      queries.push({ sql, params })
+      if (sql.includes('pg_advisory_xact_lock')) return { rows: [] }
+      if (sql.includes('SELECT id_envio, enviado_por, solicitud FROM public.envio_stock')) return { rows: [] }
+      if (sql.includes('FROM public.producto WHERE codigo_producto=$1 FOR SHARE')) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('INSERT INTO public.envio_stock')) return { rows: [{ id_envio: 91 }], rowCount: 1 }
+      if (sql.includes('FROM public.envio_stock e') && sql.includes('WHERE e.id_envio=$1')) {
+        const resolved = queries.some(q => q.sql.includes('UPDATE public.envio_stock'))
+        return {
+          rows: [{
+            id: 91, farmacia: 1, codigo: 101, productoNombre: 'Paracetamol', presentacion: 'Caja',
+            cantidad: 20, motivo: 'Reposición semanal', estado: resolved ? 'recibido' : 'pendiente',
+            fechaEnvio: '2026-11-29T18:00:00Z', enviadoPor: 'sup-1', enviadoPorNombre: 'Supervisión',
+            resueltoPor: resolved ? 'jefe-1' : null, resueltoPorNombre: resolved ? 'Jefatura Centro' : null,
+            fechaResolucion: resolved ? '2026-11-29T18:10:00Z' : null, observacion: resolved ? 'Recibido conforme' : null,
+          }],
+          rowCount: 1,
+        }
+      }
+      if (sql.includes('FROM public.envio_stock WHERE id_envio=$1 FOR UPDATE')) {
+        return { rows: [{ id_envio: 91, id_farmacia: 1, codigo_producto: 101, cantidad: 20, motivo: 'Reposición semanal', estado: 'pendiente' }], rowCount: 1 }
+      }
+      if (sql.includes('FROM public.usuario')) return { rows: [{ id_usuario: 7 }], rowCount: 1 }
+      if (sql.includes("set_config('vitafarma.id_usuario'")) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('INSERT INTO public.stock(')) return { rows: [], rowCount: 0 }
+      if (sql.includes('SELECT cantidad FROM public.stock')) return { rows: [{ cantidad: 8 }], rowCount: 1 }
+      if (sql.includes('UPDATE public.stock SET cantidad=$3')) {
+        assert.deepEqual(params, [1, 101, 28])
+        return { rows: [], rowCount: 1 }
+      }
+      if (sql.includes('INSERT INTO public.movimiento_stock')) return { rows: [], rowCount: 1 }
+      if (sql.includes('UPDATE public.envio_stock')) return { rows: [], rowCount: 1 }
+      assert.fail('Unexpected query: ' + sql)
+    },
+  }
+
+  const created = await createStockShipment(db, 'sup-1', {
+    operacion: '00000000-0000-4000-8000-0000000000bb',
+    solicitud: 'fp-ship',
+    farmacia: 1,
+    codigo: 101,
+    cantidad: 20,
+    motivo: 'Reposición semanal',
+  })
+  assert.equal(created.estado, 'pendiente')
+  assert.equal(queries.filter(q => q.sql.includes('UPDATE public.stock')).length, 0)
+
+  const received = await resolveStockShipment(db, 'jefe-1', 30004, 91, 'recibido', 'Recibido conforme')
+  assert.equal(received.estado, 'recibido')
+  assert.equal(queries.filter(q => q.sql.includes('UPDATE public.stock')).length, 1)
+  assert.equal(queries.filter(q => q.sql.includes('INSERT INTO public.movimiento_stock')).length, 1)
 })

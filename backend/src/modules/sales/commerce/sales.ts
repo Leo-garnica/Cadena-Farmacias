@@ -24,12 +24,21 @@ interface SaleData {
   solicitud?: string
 }
 
-const saleProjection = `v.id_venta AS id, v.id_farmacia AS farmacia, v.fecha, v.canal,
+const saleProjection = `v.id_venta AS id, v.id_farmacia AS farmacia,
+  f.nombre AS "farmaciaNombre", f.direccion AS "farmaciaDireccion", ci.nombre AS "farmaciaCiudad",
+  NULLIF(trim(concat_ws(' ', cl.nombres, cl.apellidos)), '') AS "clienteNombre",
+  v.fecha, v.canal,
   v.total_centavos::text AS "totalCentavos", v.empleado_sub AS empleado, v.id_pedido AS pedido,
   (v.revertida IS NOT NULL) AS revertida,
   (SELECT jsonb_agg(jsonb_build_object('codigo', i.codigo_producto, 'nombre', i.nombre,
       'cantidad', i.cantidad, 'precioCentavos', i.precio_centavos) ORDER BY i.codigo_producto)
     FROM public.venta_comercio_linea i WHERE i.id_venta=v.id_venta) AS items`
+
+const saleJoins = `FROM public.venta_comercio v
+  LEFT JOIN public.farmacia f ON f.id_farmacia=v.id_farmacia
+  LEFT JOIN public.ciudad ci ON ci.id_ciudad=f.id_ciudad
+  LEFT JOIN public.venta vt ON vt.id_venta=v.id_venta
+  LEFT JOIN public.cliente cl ON cl.id_cliente=vt.id_cliente`
 
 function saleResponse(row: Record<string, unknown>) {
   const { pedido, ...sale } = row
@@ -42,7 +51,7 @@ function formatSale(row: Record<string, unknown>, customerView: boolean) {
 }
 
 export async function sale(db: PoolClient, id: number, customerView = false) {
-  const { rows } = await db.query(`SELECT ${saleProjection} FROM public.venta_comercio v WHERE v.id_venta=$1`, [id])
+  const { rows } = await db.query(`SELECT ${saleProjection} ${saleJoins} WHERE v.id_venta=$1`, [id])
   if (!rows.length) throw new NotFoundException()
   return formatSale(rows[0], customerView)
 }
@@ -51,7 +60,7 @@ export async function salesByIds(db: PoolClient, ids: number[], customerView = f
   const unique = [...new Set(ids)]
   const result = new Map<number, Record<string, unknown>>()
   if (!unique.length) return result
-  const { rows } = await db.query(`SELECT ${saleProjection} FROM public.venta_comercio v WHERE v.id_venta = ANY($1::integer[])`, [unique])
+  const { rows } = await db.query(`SELECT ${saleProjection} ${saleJoins} WHERE v.id_venta = ANY($1::integer[])`, [unique])
   for (const row of rows) result.set(Number(row.id), formatSale(row, customerView))
   return result
 }
@@ -166,8 +175,8 @@ export async function history(db: PoolClient, filters: HistoryFilters) {
     AND ($3::date IS NULL OR v.fecha < (($3::date + 1)::timestamp AT TIME ZONE 'America/La_Paz'))
     AND ($4::text IS NULL OR v.canal=$4)`
   const sales = (await db.query(`SELECT ${saleProjection}, e.nombre_completo AS "empleadoNombre"
-    FROM public.venta_comercio v JOIN public.venta a ON a.id_venta=v.id_venta
-    LEFT JOIN public.empleado e ON e.id_empleado=a.id_empleado
+    ${saleJoins}
+    LEFT JOIN public.empleado e ON e.id_empleado=vt.id_empleado
     WHERE ${slice} AND ($5::boolean IS NULL OR (v.revertida IS NOT NULL) = $5)
     ORDER BY v.fecha DESC, v.id_venta DESC LIMIT $6 OFFSET $7`, [
     ...params, status === null ? null : status === 'revertida', pageSize, offset(first),

@@ -3,6 +3,15 @@
   color: var(--text);
   min-height: 100dvh;
 }
+.mostrador-notice {
+  background: #EEF3FB;
+  color: var(--navy-deep);
+  border-bottom: 1px solid #B8CEFB;
+  padding: 10px 20px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+}
 .mostrador-frame { width: min(100% - 2 * clamp(20px, 5.2vw, 80px), 1344px); margin-inline: auto; }
 .mostrador-header { background: var(--obsidian); color: #FFFFFF; border-bottom: 1px solid rgb(255 255 255 / 9%); }
 .mostrador-masthead, .mostrador-footer { display: flex; align-items: center; justify-content: space-between; gap: 18px; }

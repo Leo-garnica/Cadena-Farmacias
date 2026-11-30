@@ -5,6 +5,7 @@ import { AuthContext, accessErrorMessage, type AuthState } from './auth-context'
 export function AuthProvider({ repository, children }: { repository: AuthRepository; children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ ready: false, user: null, error: null })
   const [notice, setNotice] = useState<string | null>(null)
+  const [signedOut, setSignedOut] = useState(false)
   const revision = useRef(0)
   const userId = useRef<string | null>(null)
   const endingSession = useRef(false)
@@ -28,8 +29,10 @@ export function AuthProvider({ repository, children }: { repository: AuthReposit
     const unsubscribe = repository.subscribe((nextUserId) => {
       clearTimeout(timer)
       if (!nextUserId) {
+        const hadUser = userId.current !== null
         revision.current++
         userId.current = null
+        if (hadUser) setSignedOut(true)
         setState({ ready: true, user: null, error: null })
         return
       }
@@ -51,6 +54,7 @@ export function AuthProvider({ repository, children }: { repository: AuthReposit
 
   const startSession = useCallback((user: NonNullable<AuthState['user']>) => {
     setNotice(null)
+    setSignedOut(false)
     revision.current++
     userId.current = user.id
     setState({ ready: true, user, error: null })
@@ -69,6 +73,7 @@ export function AuthProvider({ repository, children }: { repository: AuthReposit
 
   const signOut = useCallback(async () => {
     endingSession.current = true
+    setSignedOut(true)
     revision.current++
     setState({ ready: false, user: null, error: null })
     try {
@@ -83,8 +88,8 @@ export function AuthProvider({ repository, children }: { repository: AuthReposit
   }, [repository])
 
   const value = useMemo(
-    () => ({ state, notice, configured: repository.configured, refresh, signIn, register, signOut }),
-    [state, notice, repository.configured, refresh, signIn, register, signOut],
+    () => ({ state, notice, signedOut, configured: repository.configured, refresh, signIn, register, signOut }),
+    [state, notice, signedOut, repository.configured, refresh, signIn, register, signOut],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>

@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { ArrowLeft, Check, Clock3, LogOut, PackageCheck, Truck } from 'lucide-react'
 import { useAuth } from '../access/public'
 import { Button } from '../../shared/ui/Button'
@@ -42,7 +42,28 @@ export function Message({ children, type = 'info', retry }: { children: ReactNod
 
 export function SignOut() {
   const auth = useAuth()
-  return <Button variant="ghost" onClick={() => void auth.signOut().catch(() => undefined)}><LogOut size={16} aria-hidden /> Cerrar sesión</Button>
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+  async function handleSignOut() {
+    if (busy) return
+    setBusy(true)
+    try {
+      try {
+        const raw = sessionStorage.getItem('vitafarma.tienda.carrito.v1')
+        if (raw) {
+          const parsed = JSON.parse(raw) as { branch?: number; owner?: string | null } | null
+          if (parsed && parsed.owner) {
+            sessionStorage.setItem('vitafarma.tienda.carrito.v1', JSON.stringify({ branch: parsed.branch ?? 0, items: [], owner: null }))
+          }
+        }
+      } catch { /* Ignorar si sessionStorage no está disponible. */ }
+      await auth.signOut().catch(() => undefined)
+      void navigate('/', { replace: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Button variant="ghost" disabled={busy} onClick={() => void handleSignOut()}><LogOut size={16} aria-hidden /> {busy ? 'Cerrando…' : 'Cerrar sesión'}</Button>
 }
 
 export function Back({ to, children }: { to: string; children: ReactNode }) {

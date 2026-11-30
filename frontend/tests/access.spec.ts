@@ -63,7 +63,7 @@ test('fallo de conexión y límite de intentos no habilitan el área interna', a
   await expect(page.getByRole('heading', { name: 'Inventario', exact: true })).toHaveCount(0)
 })
 
-test('logout limpia la sesión, sincroniza pestañas y bloquea Atrás y recarga', async ({ page, context }) => {
+test('logout limpia la sesión, redirige a portada, sincroniza pestañas y bloquea Atrás y recarga', async ({ page, context }) => {
   await mockAuth(context)
   await page.goto('/equipo/entrar')
   await login(page)
@@ -72,8 +72,8 @@ test('logout limpia la sesión, sincroniza pestañas y bloquea Atrás y recarga'
   await other.goto('/inventario')
   await expect(other.getByRole('heading', { name: 'Inventario', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Cerrar sesión' }).click()
-  await expect(page).toHaveURL(/\/equipo\/entrar/)
-  await expect(other).toHaveURL(/\/equipo\/entrar/)
+  await expect(page).toHaveURL(/\/$/)
+  await expect(other).toHaveURL(/\/$/)
   expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBeNull()
   await page.goBack()
   await page.goto('/inventario')
@@ -96,11 +96,11 @@ test('un fallo al revocar en servidor conserva el cierre local e informa su alca
   await expect(page.getByRole('heading', { name: 'Inventario', exact: true })).toBeVisible()
   auth.logoutStatus = 503
   await page.getByRole('button', { name: 'Cerrar sesión' }).click()
-  await expect(page).toHaveURL(/\/equipo\/entrar/)
+  await expect(page).toHaveURL(/\/$/)
   await expect(page.getByText('Cerraste sesión en este navegador.', { exact: false })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Inventario', exact: true })).toHaveCount(0)
   expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBeNull()
-  await page.reload()
+  await page.goto('/inventario')
   await expect(page).toHaveURL(/\/equipo\/entrar/)
 })
 

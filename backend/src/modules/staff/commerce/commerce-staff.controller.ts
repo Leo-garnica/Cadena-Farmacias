@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common'
 import { CurrentIdentity, CurrentIdentityEmail, VerifiedIdentity } from '../../access/public.js'
 import { CommerceStaff } from './commerce-staff.service.js'
-import { actorId, bodyObject, emailField, identifier, nameField, resolution, staffRole } from './staff-input.js'
+import { actorId, bodyObject, emailField, identifier, isoDate, nameField, optionalIsoDate, resolution, staffRole } from './staff-input.js'
 
 @Controller('comercio')
 @VerifiedIdentity()
@@ -45,5 +45,23 @@ export class CommerceStaffController {
     const body = bodyObject(input)
     if (body.activo !== false) throw new BadRequestException()
     return this.staff.deactivate(subject, identifier(body.sucursal), actorId(target))
+  }
+
+  @Get('accesos/turnos')
+  branchShifts(@CurrentIdentity() subject: string, @Query('sucursal') branch: unknown) {
+    return this.staff.branchShifts(subject, identifier(branch))
+  }
+
+  @Post('accesos/turnos/asignar')
+  assignShift(@CurrentIdentity() subject: string, @Body() input: unknown) {
+    const body = bodyObject(input)
+    return this.staff.assignShift(
+      subject,
+      identifier(body.sucursal),
+      actorId(String(body.empleadoSub ?? '')),
+      identifier(body.turnoId),
+      isoDate(body.fechaInicio),
+      optionalIsoDate(body.fechaFin),
+    )
   }
 }

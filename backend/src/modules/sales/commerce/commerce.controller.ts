@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Query } from '@nestjs/common'
+import { Body, Controller, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common'
 import { CurrentIdentity, PublicEndpoint, VerifiedIdentity } from '../../access/public.js'
 import { CommerceService } from './commerce.service.js'
 
@@ -87,5 +87,25 @@ export class CommerceController {
   @Post('stock')
   adjustStock(@CurrentIdentity() sub: string, @Body() body: unknown) {
     return this.commerce.adjustStock(sub, body)
+  }
+
+  @Get('stock/envios')
+  stockShipments(
+    @CurrentIdentity() sub: string,
+    @Query('farmacia') branch: string,
+    @Query('estado') status?: string,
+    @Query('offset') first?: string,
+  ) {
+    return this.commerce.stockShipments(sub, branch, status, first)
+  }
+
+  @Post('stock/envios')
+  sendStockShipment(@CurrentIdentity() sub: string, @Body() body: unknown) {
+    return this.commerce.sendStockShipment(sub, body)
+  }
+
+  @Patch('stock/envios/:id')
+  resolveStockShipment(@CurrentIdentity() sub: string, @Param('id') shipment: string, @Body() body: unknown) {
+    return this.commerce.resolveStockShipment(sub, shipment, body)
   }
 }

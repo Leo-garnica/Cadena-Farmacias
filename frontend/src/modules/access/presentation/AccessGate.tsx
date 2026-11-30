@@ -7,11 +7,17 @@ import { useAuth } from './auth-context'
 import { loginHref } from './loaders'
 
 export function AccessGate({ children }: { children: ReactNode }) {
-  const { state, refresh } = useAuth()
+  const { state, notice, signedOut, refresh } = useAuth()
   const location = useLocation()
   if (!state.ready) return <AsyncState kind="loading" title="Verificando tu sesión…" description="Un momento, estamos comprobando tu acceso." />
   if (state.error) return <AsyncState kind="error" title="No pudimos verificar tu sesión" description={state.error} action={<><Button onClick={() => void refresh()}>Reintentar</Button><SignOutButton /></>} />
-  if (!state.user) return <Navigate to={loginHref(`${location.pathname}${location.search}`)} replace />
+  if (!state.user) {
+    return <Navigate
+      to={signedOut ? '/' : loginHref(`${location.pathname}${location.search}`)}
+      state={signedOut && notice ? { authNotice: notice } : undefined}
+      replace
+    />
+  }
   // A different identity remounts the shell and discards its local UI state.
   return <div key={state.user.id}>{children}</div>
 }
