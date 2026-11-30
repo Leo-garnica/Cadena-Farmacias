@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common'
 import { commerceConnection } from '../dist/modules/access/public.js'
-import { deleteCustomer, parseDiscountInput, parsePayrollInput, updateProductRecord } from '../dist/modules/sales/commerce/admin.js'
+import { adminReferences, deleteCustomer, listCustomers, parseDiscountInput, parsePayrollInput, updateProductRecord } from '../dist/modules/sales/commerce/admin.js'
 import { changeOrder, ownOrders, payOrder } from '../dist/modules/sales/commerce/orders.js'
 import { registerSale } from '../dist/modules/sales/commerce/sales.js'
 import { createStockShipment, lockInventory, resolveStockShipment } from '../dist/modules/sales/commerce/stock.js'
@@ -340,4 +340,31 @@ test('admin: valida planillas salariales, descuentos, borrado protegido de clien
   const actorIdx = priceQueries.findIndex(q => q.sql.includes("set_config('vitafarma.id_usuario'"))
   const updateIdx = priceQueries.findIndex(q => q.sql.includes('UPDATE public.producto'))
   assert.ok(actorIdx >= 0 && updateIdx > actorIdx)
+  assert.ok(!priceQueries[updateIdx].sql.includes('$6::bigint'), 'No debe mezclar casts bigint/numeric en $6')
+})
+
+test('admin: listCustomers usa todos los parámetros SQL ($1..$N) y adminReferences ejecuta consultas secuenciales en PoolClient', async () => {
+  const seen = []
+  let inFlight = 0
+  const db = {
+    async query(sql, params = []) {
+      assert.equal(inFlight, 0, 'No se deben ejecutar consultas concurrentes sobre un mismo PoolClient')
+      inFlight += 1
+      await Promise.resolve()
+      inFlight -= 1
+      // Verifica que todo parámetro $1..$N pasado en params aparezca realmente en el SQL (evita error PostgreSQL 42P18)
+      for (let i = 1; i <= params.length; i += 1) {
+        assert.match(sql, new RegExp(`\\$${i}\\b`), `Parámetro $${i} sin usar en SQL: ${sql}`)
+      }
+      seen.push({ sql, params })
+      return { rows: [], rowCount: 0 }
+    },
+  }
+
+  await listCustomers(db, 1, true, '')
+  await listCustomers(db, 1, false, 'ana')
+  await adminReferences(db, 1, 'sup-1')
+  assert.equal(seen[0].params.length, 1)
+  assert.equal(seen[1].params.length, 2)
+  assert.equal(seen.length, 8)
 })
