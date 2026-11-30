@@ -1,5 +1,14 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { CommerceAccess, CommerceDatabase } from '../../staff/public.js'
+import {
+  adminReferences, createBranchAdmin, createCustomer, createDiscount, createEmployeeAdmin,
+  createPayroll, createSystemUser, deleteCustomer, deleteDiscount, deleteMedicationRecord,
+  deletePayroll, deleteSystemUser, listAdminProducts, listBranchesAdmin, listCustomers,
+  listDiscounts, listEmployeesAdmin, listPayrolls, listSystemUsers, parseCustomerInput,
+  parseDiscountInput, parseEmployeeInput, parsePayrollInput, parseSystemUserInput,
+  updateBranchAdmin, updateCustomer, updateDiscount, updateEmployeeAdmin, updatePayroll,
+  updateProductRecord, updateSystemUser, upsertMedicationRecord,
+} from './admin.js'
 import { branchQueue, changeOrder, ownOrders, payOrder, type Action } from './orders.js'
 import { addCounterCustomer, addProduct, branchCustomers, categories } from './records.js'
 import { counterSale, history } from './sales.js'
@@ -193,6 +202,250 @@ export class CommerceService {
       if (!target) throw new NotFoundException()
       const member = await this.access.requireBranch(db, sub, target.id_farmacia, ['jefe'])
       return resolveStockShipment(db, sub, member.empleadoId, shipmentId, estado, observacion)
+    })
+  }
+
+  /* ── Gestión administrativa (Clientes, Descuentos, Planillas, Usuarios, Productos/Medicamentos, Empleados, Sucursales) ── */
+
+  adminReferences(sub: string, branch: string) {
+    const branchId = id(branch)
+    return this.database.transaction(async db => {
+      const actor = await this.access.requireBranch(db, sub, branchId, managers)
+      return adminReferences(db, branchId, actor.rol === 'supervisor' ? sub : null)
+    })
+  }
+
+  adminCustomers(sub: string, branch: string, query?: string) {
+    const branchId = id(branch)
+    const term = optionalText(query, 100) ?? ''
+    return this.database.transaction(async db => {
+      const actor = await this.access.requireBranch(db, sub, branchId, managers)
+      return listCustomers(db, branchId, actor.rol === 'supervisor', term)
+    })
+  }
+
+  adminCreateCustomer(sub: string, input: unknown) {
+    const data = parseCustomerInput(request(input), true)
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, data.farmacia, managers)
+      return createCustomer(db, data)
+    })
+  }
+
+  adminUpdateCustomer(sub: string, customerId: string, input: unknown) {
+    const cid = id(customerId)
+    const data = parseCustomerInput(request(input), true)
+    return this.database.transaction(async db => {
+      const actor = await this.access.requireBranch(db, sub, data.farmacia, managers)
+      return updateCustomer(db, cid, data.farmacia, actor.rol === 'supervisor', data)
+    })
+  }
+
+  adminDeleteCustomer(sub: string, customerId: string, branch: string) {
+    const cid = id(customerId)
+    const branchId = id(branch)
+    return this.database.transaction(async db => {
+      const actor = await this.access.requireBranch(db, sub, branchId, managers)
+      return deleteCustomer(db, cid, branchId, actor.rol === 'supervisor')
+    })
+  }
+
+  adminDiscounts(sub: string, branch: string, query?: string) {
+    const branchId = id(branch)
+    const term = optionalText(query, 100) ?? ''
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, managers)
+      return listDiscounts(db, term)
+    })
+  }
+
+  adminCreateDiscount(sub: string, input: unknown) {
+    const data = parseDiscountInput(request(input))
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, data.farmacia, ['supervisor'])
+      return createDiscount(db, data)
+    })
+  }
+
+  adminUpdateDiscount(sub: string, discountId: string, input: unknown) {
+    const did = id(discountId)
+    const data = parseDiscountInput(request(input))
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, data.farmacia, ['supervisor'])
+      return updateDiscount(db, did, data)
+    })
+  }
+
+  adminDeleteDiscount(sub: string, discountId: string, branch: string) {
+    const did = id(discountId)
+    const branchId = id(branch)
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, ['supervisor'])
+      return deleteDiscount(db, did)
+    })
+  }
+
+  adminPayrolls(sub: string, branch: string, query?: string) {
+    const branchId = id(branch)
+    const term = optionalText(query, 100) ?? ''
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, managers)
+      return listPayrolls(db, branchId, term)
+    })
+  }
+
+  adminCreatePayroll(sub: string, input: unknown) {
+    const data = parsePayrollInput(request(input))
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, data.farmacia, ['supervisor'])
+      return createPayroll(db, data)
+    })
+  }
+
+  adminUpdatePayroll(sub: string, payrollId: string, input: unknown) {
+    const pid = id(payrollId)
+    const data = parsePayrollInput(request(input))
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, data.farmacia, ['supervisor'])
+      return updatePayroll(db, pid, data)
+    })
+  }
+
+  adminDeletePayroll(sub: string, payrollId: string, branch: string) {
+    const pid = id(payrollId)
+    const branchId = id(branch)
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, ['supervisor'])
+      return deletePayroll(db, pid, branchId)
+    })
+  }
+
+  adminUsers(sub: string, branch: string, query?: string) {
+    const branchId = id(branch)
+    const term = optionalText(query, 100) ?? ''
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, ['supervisor'])
+      return listSystemUsers(db, branchId, term)
+    })
+  }
+
+  adminCreateUser(sub: string, input: unknown) {
+    const data = parseSystemUserInput(request(input))
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, data.farmacia, ['supervisor'])
+      return createSystemUser(db, data)
+    })
+  }
+
+  adminUpdateUser(sub: string, userId: string, input: unknown) {
+    const uid = id(userId)
+    const data = parseSystemUserInput(request(input))
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, data.farmacia, ['supervisor'])
+      return updateSystemUser(db, uid, data)
+    })
+  }
+
+  adminDeleteUser(sub: string, userId: string, branch: string) {
+    const uid = id(userId)
+    const branchId = id(branch)
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, ['supervisor'])
+      return deleteSystemUser(db, uid, branchId)
+    })
+  }
+
+  adminProducts(sub: string, branch: string, query?: string) {
+    const branchId = id(branch)
+    const term = optionalText(query, 100) ?? ''
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, ['supervisor'])
+      return listAdminProducts(db, branchId, term)
+    })
+  }
+
+  adminUpdateProduct(sub: string, codigo: string, input: unknown) {
+    const code = id(codigo)
+    const body = request(input)
+    const branchId = id(body.farmacia)
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, ['supervisor'])
+      return updateProductRecord(db, code, branchId, body)
+    })
+  }
+
+  adminUpsertMedication(sub: string, codigo: string, input: unknown) {
+    const code = id(codigo)
+    const body = request(input)
+    const branchId = id(body.farmacia)
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, ['supervisor'])
+      return upsertMedicationRecord(db, code, branchId, body)
+    })
+  }
+
+  adminDeleteMedication(sub: string, codigo: string, branch: string) {
+    const code = id(codigo)
+    const branchId = id(branch)
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, ['supervisor'])
+      return deleteMedicationRecord(db, code)
+    })
+  }
+
+  adminEmployees(sub: string, branch: string, query?: string) {
+    const branchId = id(branch)
+    const term = optionalText(query, 100) ?? ''
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, managers)
+      return listEmployeesAdmin(db, branchId, term)
+    })
+  }
+
+  adminCreateEmployee(sub: string, input: unknown) {
+    const data = parseEmployeeInput(request(input))
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, data.farmacia, ['supervisor'])
+      return createEmployeeAdmin(db, data)
+    })
+  }
+
+  adminUpdateEmployee(sub: string, employeeId: string, branch: string, input: unknown) {
+    const eid = id(employeeId)
+    const actorBranch = id(branch)
+    const data = parseEmployeeInput(request(input))
+    return this.database.transaction(async db => {
+      const actor = await this.access.requireBranch(db, sub, actorBranch, managers)
+      const allowed = actor.rol === 'supervisor'
+        ? (await this.access.branches(db, sub)).filter(b => b.rol === 'supervisor').map(b => b.id)
+        : [actorBranch]
+      return updateEmployeeAdmin(db, eid, actorBranch, allowed, data)
+    })
+  }
+
+  adminBranches(sub: string) {
+    return this.database.transaction(async db => {
+      const supervised = (await this.access.branches(db, sub)).filter(b => b.rol === 'supervisor')
+      if (!supervised.length) throw new ForbiddenException()
+      return listBranchesAdmin(db, sub)
+    })
+  }
+
+  adminCreateBranch(sub: string, input: unknown) {
+    const body = request(input)
+    return this.database.transaction(async db => {
+      const supervised = (await this.access.branches(db, sub)).filter(b => b.rol === 'supervisor')
+      if (!supervised.length) throw new ForbiddenException()
+      return createBranchAdmin(db, sub, body)
+    })
+  }
+
+  adminUpdateBranch(sub: string, branchId: string, input: unknown) {
+    const bid = id(branchId)
+    const body = request(input)
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, bid, ['supervisor'])
+      return updateBranchAdmin(db, sub, bid, body)
     })
   }
 }

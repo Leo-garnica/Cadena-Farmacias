@@ -4,10 +4,11 @@ import { offset, pageSize, type Item, type Line } from './validation.js'
 
 const activeStates = "('confirmado', 'en_preparacion', 'listo')"
 const branchDate = "(CURRENT_TIMESTAMP AT TIME ZONE 'America/La_Paz')::date"
-const price = `round(p.precio_venta * (100 - COALESCE((
+const activeDiscount = `COALESCE((
   SELECT max(d.porcentaje) FROM public.descuento d WHERE d.codigo_producto=p.codigo_producto
     AND ${branchDate} BETWEEN d.fecha_inicio AND d.fecha_fin AND d.porcentaje BETWEEN 0 AND 100
-),0)))::bigint`
+),0)`
+const price = `round(p.precio_venta * (100 - ${activeDiscount}))::bigint`
 const sellable = `(s.id_lote IS NULL OR (l.codigo_producto=p.codigo_producto AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= ${branchDate})))`
 
 export async function lockOperation(db: PoolClient, key: string) {
@@ -45,7 +46,10 @@ export async function catalog(db: PoolClient, farmacia: number, query: string, f
   if (!(await db.query('SELECT FROM public.farmacia WHERE id_farmacia=$1', [farmacia])).rowCount) throw new NotFoundException()
   const { rows } = await db.query(`
     SELECT p.codigo_producto AS codigo, COALESCE(p.nombre, 'Producto ' || p.codigo_producto) AS nombre,
-      p.presentacion, ${price} AS "precioCentavos", CASE WHEN ${sellable}
+      p.presentacion, ${price} AS "precioCentavos",
+      round(p.precio_venta * 100)::bigint AS "precioOriginalCentavos",
+      (${activeDiscount})::float8 AS "descuentoPorcentaje",
+      CASE WHEN ${sellable}
         THEN greatest(0, COALESCE(s.cantidad, 0) - COALESCE(r.cantidad, 0)) ELSE 0 END AS disponible
     FROM public.producto p
     LEFT JOIN public.stock s ON s.codigo_producto=p.codigo_producto AND s.id_farmacia=$1
@@ -58,7 +62,12 @@ export async function catalog(db: PoolClient, farmacia: number, query: string, f
     WHERE p.precio_venta > 0 AND
       ($2='' OR position(lower($2) in lower(concat(p.nombre, ' ', p.codigo_producto, ' ', p.presentacion))) > 0)
     ORDER BY p.codigo_producto LIMIT $3 OFFSET $4`, [farmacia, query, pageSize, offset(first)])
-  return rows.map(row => ({ ...row, precioCentavos: Number(row.precioCentavos) }))
+  return rows.map(row => ({
+    ...row,
+    precioCentavos: Number(row.precioCentavos),
+    precioOriginalCentavos: Number(row.precioOriginalCentavos),
+    descuentoPorcentaje: Number(row.descuentoPorcentaje ?? 0),
+  }))
 }
 
 export async function deliveryZones(db: PoolClient, farmacia: number) {

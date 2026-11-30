@@ -202,9 +202,13 @@ GRANT SELECT, INSERT ON
   public.movimiento_stock
 TO vf_gestion;
 GRANT UPDATE(revertida) ON public.venta_comercio TO vf_gestion;
-GRANT SELECT, INSERT ON public.cliente_sucursal, public.alta_producto_comercio TO vf_gestion;
+GRANT SELECT, INSERT, DELETE ON public.cliente_sucursal TO vf_gestion;
+GRANT SELECT, INSERT ON public.alta_producto_comercio TO vf_gestion;
 GRANT SELECT, INSERT, UPDATE(estado, resuelto_por, fecha_resolucion, observacion) ON public.envio_stock TO vf_gestion;
-GRANT SELECT, INSERT, UPDATE ON public.turno, public.asignacion_turno TO vf_gestion;
+GRANT SELECT, INSERT, UPDATE ON public.turno TO vf_gestion;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.asignacion_turno, public.cliente, public.descuento, public.salario, public.medicamento TO vf_gestion;
+GRANT SELECT, INSERT, UPDATE ON public.farmacia, public.empleado, public.producto TO vf_gestion;
+GRANT SELECT(id_usuario, id_rol, id_empleado, nombre_usuario, estado), INSERT, UPDATE(id_rol, id_empleado, nombre_usuario, estado), DELETE ON public.usuario TO vf_gestion;
 GRANT INSERT (id_farmacia, codigo_producto, cantidad) ON public.stock TO vf_gestion;
 
 INSERT INTO public.turno (id_turno, nombre, hora_inicio, hora_fin)

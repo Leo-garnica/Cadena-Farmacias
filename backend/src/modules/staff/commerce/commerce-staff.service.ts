@@ -172,6 +172,11 @@ export class CommerceStaff {
         to_char(t.hora_fin, 'HH24:MI') AS "horaFin",
         to_char(at.fecha_inicio, 'YYYY-MM-DD') AS "fechaInicio",
         to_char(at.fecha_fin, 'YYYY-MM-DD') AS "fechaFin",
+        CASE
+          WHEN at.fecha_inicio > (CURRENT_TIMESTAMP AT TIME ZONE 'America/La_Paz')::date THEN 'programado'
+          WHEN at.fecha_fin IS NOT NULL AND at.fecha_fin < (CURRENT_TIMESTAMP AT TIME ZONE 'America/La_Paz')::date THEN 'finalizado'
+          ELSE 'vigente'
+        END AS estado,
         (at.fecha_inicio <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/La_Paz')::date
           AND (at.fecha_fin IS NULL OR at.fecha_fin >= (CURRENT_TIMESTAMP AT TIME ZONE 'America/La_Paz')::date)) AS vigente
         FROM public.asignacion_turno at
@@ -182,6 +187,24 @@ export class CommerceStaff {
         ORDER BY vigente DESC, at.fecha_inicio DESC, i.nombre
         LIMIT 150`, [branch, actor.rol === 'supervisor' ? ['jefe', 'empleado'] : ['empleado']])).rows
       return { turnos, asignaciones }
+    })
+  }
+
+  deleteShift(subject: string, assignmentId: number) {
+    return this.database.transaction(async db => {
+      const target = (await db.query<{ id_farmacia: number; rol: StaffRole | null }>(
+        `SELECT e.id_farmacia, s.rol
+         FROM public.asignacion_turno at
+         JOIN public.empleado e ON e.id_empleado = at.id_empleado
+         LEFT JOIN public.personal_sucursal s ON s.id_empleado = at.id_empleado
+         WHERE at.id_asignacion_turno = $1
+         FOR UPDATE OF at`, [assignmentId],
+      )).rows[0]
+      if (!target) throw new NotFoundException()
+      const actor = await this.access.requireBranch(db, subject, target.id_farmacia, ['jefe', 'supervisor'])
+      if (actor.rol === 'jefe' && target.rol === 'jefe') throw new ForbiddenException()
+      await db.query('DELETE FROM public.asignacion_turno WHERE id_asignacion_turno = $1', [assignmentId])
+      return { id: assignmentId, eliminado: true }
     })
   }
 
