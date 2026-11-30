@@ -1,10 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { CheckCircle2, Clock3, PackagePlus, Send, XCircle } from 'lucide-react'
+import { CheckCircle2, Clock3, PackagePlus, Pencil, Pill, Send, Trash2, XCircle } from 'lucide-react'
 import { Button } from '../../shared/ui/Button'
 import {
   dateLabel, money, query, roles, send, useAction, useOperationId, useResource,
-  type BranchShiftsResponse, type Product, type Sale, type SalesHistory,
-  type StaffApplication, type StaffBranch, type StaffMember, type StockMovement, type StockShipment,
+  type AdminProduct, type AdminReferences, type AssignedShift, type BranchShiftsResponse,
+  type Product, type Sale, type SalesHistory, type StaffApplication, type StaffBranch,
+  type StaffMember, type StockMovement, type StockShipment,
 } from './api'
 import { Message } from './shared'
 import { Receipt } from './Receipt'
@@ -36,6 +37,7 @@ export function AccessDesk({ branch, userId }: { branch: StaffBranch; userId: st
   const shiftAction = useAction()
   const [status, setStatus] = useState('')
   const [deactivate, setDeactivate] = useState<StaffMember | null>(null)
+  const [deletingShift, setDeletingShift] = useState<AssignedShift | null>(null)
   const pending = useMemo(
     () => applications.data?.solicitudes.filter(item => item.sucursal === branch.id && item.estado === 'pendiente'),
     [applications.data, branch.id],
@@ -96,6 +98,12 @@ export function AccessDesk({ branch, userId }: { branch: StaffBranch; userId: st
         ? 'Gestiona el acceso de jefes y supervisa los turnos asignados en esta sucursal.'
         : 'Aprueba empleados, administra accesos y asigna los horarios de entrada y salida de tu equipo.'}</p>
     </div></header>
+    <div className="vf-ops-kpi-strip" aria-label="Resumen de personal y horarios">
+      <div className="vf-ops-kpi-cell"><span>Solicitudes pendientes</span><strong className="numeric">{pending?.length ?? 0}</strong><small>Por aprobar en sucursal</small></div>
+      <div className="vf-ops-kpi-cell"><span>Empleados activos</span><strong className="numeric">{activeEmployees}</strong><small>{branch.rol === 'supervisor' ? `${activeManagers} jefes activos` : 'Equipo operativo'}</small></div>
+      <div className="vf-ops-kpi-cell"><span>Turnos vigentes</span><strong className="numeric">{(shifts.data?.asignaciones ?? []).filter(a => (a.estado ?? (a.vigente ? 'vigente' : 'programado')) === 'vigente').length}</strong><small>En curso hoy</small></div>
+      <div className="vf-ops-kpi-cell"><span>Turnos programados</span><strong className="numeric">{(shifts.data?.asignaciones ?? []).filter(a => a.estado === 'programado').length}</strong><small>Próximas fechas</small></div>
+    </div>
     {status && <Message type="success">{status}</Message>}
     {action.error && <Message type="error">{action.error}</Message>}
     <div className="commerce-desk-grid">
@@ -196,6 +204,28 @@ export function AccessDesk({ branch, userId }: { branch: StaffBranch; userId: st
       )}
 
       {shifts.data?.asignaciones.length === 0 && <Message>Todavía no hay turnos asignados en esta sucursal.</Message>}
+      {deletingShift && (
+        <div className="commerce-confirm">
+          <p>
+            ¿Eliminar el turno <strong>{deletingShift.turnoNombre}</strong> ({deletingShift.horaInicio} – {deletingShift.horaFin}) de{' '}
+            <strong>{deletingShift.empleadoNombre}</strong>?
+          </p>
+          <Button
+            variant="secondary"
+            disabled={shiftAction.busy}
+            onClick={() => void shiftAction.run(async () => {
+              await send(`/accesos/turnos/${deletingShift.id}`, undefined, 'DELETE')
+              setDeletingShift(null)
+              setStatus('Turno eliminado correctamente.')
+              shifts.refresh()
+              team.refresh()
+            })}
+          >
+            Confirmar eliminación
+          </Button>
+          <Button variant="ghost" disabled={shiftAction.busy} onClick={() => setDeletingShift(null)}>Volver</Button>
+        </div>
+      )}
       {!!shifts.data?.asignaciones.length && <div className="commerce-table-scroll" tabIndex={0} role="region" aria-label="Tabla de turnos asignados">
         <table className="commerce-table">
           <thead>
@@ -207,24 +237,43 @@ export function AccessDesk({ branch, userId }: { branch: StaffBranch; userId: st
               <th>Salida</th>
               <th>Vigencia</th>
               <th>Estado</th>
+              <th>Acción</th>
             </tr>
           </thead>
           <tbody>
-            {shifts.data.asignaciones.map(row => (
-              <tr key={row.id}>
-                <td><strong>{row.empleadoNombre}</strong></td>
-                {branch.rol === 'supervisor' && <td>{roles[row.empleadoRol]}</td>}
-                <td>{row.turnoNombre}</td>
-                <td className="numeric">{row.horaInicio}</td>
-                <td className="numeric">{row.horaFin}</td>
-                <td className="numeric">{row.fechaInicio}{row.fechaFin ? ` al ${row.fechaFin}` : ' en adelante'}</td>
-                <td>
-                  <span className={`commerce-state ${row.vigente ? 'commerce-state--listo' : ''}`}>
-                    {row.vigente ? 'Vigente' : 'Programado / Anterior'}
-                  </span>
-                </td>
-              </tr>
-            ))}
+            {shifts.data.asignaciones.map(row => {
+              const stateKey = row.estado ?? (row.vigente ? 'vigente' : 'programado')
+              const stateLabel = stateKey === 'vigente' ? 'Vigente' : stateKey === 'programado' ? 'Programado' : 'Finalizado'
+              const stateClass = stateKey === 'vigente'
+                ? 'commerce-state--listo'
+                : stateKey === 'programado'
+                  ? 'vf-state-programado'
+                  : 'vf-state-finalizado'
+              const canDelete = branch.rol === 'supervisor' || (branch.rol === 'jefe' && row.empleadoRol === 'empleado')
+              return (
+                <tr key={row.id}>
+                  <td><strong>{row.empleadoNombre}</strong></td>
+                  {branch.rol === 'supervisor' && <td>{roles[row.empleadoRol]}</td>}
+                  <td>{row.turnoNombre}</td>
+                  <td className="numeric">{row.horaInicio}</td>
+                  <td className="numeric">{row.horaFin}</td>
+                  <td className="numeric">{row.fechaInicio}{row.fechaFin ? ` al ${row.fechaFin}` : ' en adelante'}</td>
+                  <td><span className={`commerce-state ${stateClass}`}>{stateLabel}</span></td>
+                  <td>
+                    {canDelete && (
+                      <Button
+                        variant="ghost"
+                        disabled={shiftAction.busy}
+                        aria-label={`Eliminar turno de ${row.empleadoNombre}`}
+                        onClick={() => setDeletingShift(row)}
+                      >
+                        <Trash2 size={15} aria-hidden /> Eliminar
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>}
@@ -235,14 +284,20 @@ export function AccessDesk({ branch, userId }: { branch: StaffBranch; userId: st
 export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: string }) {
   const [offset, setOffset] = useState(0)
   const [rejectingId, setRejectingId] = useState<number | null>(null)
+  const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null)
+  const [editingMed, setEditingMed] = useState<AdminProduct | null>(null)
   const movements = useResource<StockMovement[]>('/movimientos' + query({ farmacia: branch.id, offset }), { scope: userId })
   const shipments = useResource<StockShipment[]>('/stock/envios' + query({ farmacia: branch.id }), { scope: userId, poll: 10000 })
   const catalog = useResource<Product[]>('/catalogo' + query({ farmacia: branch.id }), { public: true })
   const categories = useResource<Array<{ id: number; nombre: string }>>(branch.rol === 'supervisor' ? '/categorias' : null, { scope: userId, public: true })
+  const adminProducts = useResource<AdminProduct[]>(branch.rol === 'supervisor' ? '/admin/productos' + query({ farmacia: branch.id }) : null, { scope: userId })
+  const adminRefs = useResource<AdminReferences>(branch.rol === 'supervisor' ? '/admin/referencias' + query({ farmacia: branch.id }) : null, { scope: userId })
   const adjustment = useAction()
   const shipmentAction = useAction()
   const resolveAction = useAction()
   const newProduct = useAction()
+  const productEditAction = useAction()
+  const medEditAction = useAction()
   const adjustmentKey = useOperationId()
   const shipmentKey = useOperationId()
   const productKey = useOperationId()
@@ -331,8 +386,48 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
       productKey.finish()
       form.reset()
       catalog.refresh()
+      adminProducts.refresh()
       setStatus(`${product.nombre} · código ${product.codigo}. Ya puedes enviar unidades a la sucursal.`)
     }, 'Revisa si ese producto ya existe o cambió la sucursal.')
+  }
+
+  function saveProductEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editingProduct) return
+    const values = new FormData(event.currentTarget)
+    const precioCompraRaw = String(values.get('precioCompra') ?? '').trim()
+    void productEditAction.run(async () => {
+      await send(`/admin/productos/${editingProduct.codigo}`, {
+        farmacia: branch.id,
+        nombre: String(values.get('nombre') ?? '').trim(),
+        presentacion: String(values.get('presentacion') ?? '').trim(),
+        categoriaId: Number(values.get('categoriaId')),
+        precioVentaCentavos: Math.round(Number(values.get('precioVenta')) * 100),
+        precioCompraCentavos: precioCompraRaw ? Math.round(Number(precioCompraRaw) * 100) : null,
+        descripcion: String(values.get('descripcion') ?? '').trim() || null,
+      }, 'PATCH')
+      setEditingProduct(null)
+      adminProducts.refresh()
+      catalog.refresh()
+      setStatus(`Producto #${editingProduct.codigo} actualizado (si cambió el precio, quedó registrado en bitacora_precio).`)
+    }, 'No se pudo actualizar el producto. Verifica que el precio de venta sea mayor a 0.')
+  }
+
+  function saveMedication(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editingMed) return
+    const values = new FormData(event.currentTarget)
+    void medEditAction.run(async () => {
+      await send(`/admin/medicamentos/${editingMed.codigo}`, {
+        farmacia: branch.id,
+        laboratorioId: Number(values.get('laboratorioId')),
+        fechaVencimiento: String(values.get('fechaVencimiento') ?? '').trim() || null,
+        accionTerapeutica: String(values.get('accionTerapeutica') ?? '').trim() || null,
+      }, 'PUT')
+      setEditingMed(null)
+      adminProducts.refresh()
+      setStatus(`Ficha de medicamento guardada para ${editingMed.nombre}.`)
+    })
   }
 
   return <section aria-label="Stock y catálogo">
@@ -345,6 +440,12 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
       </div>
       <Button variant="secondary" onClick={() => { shipments.refresh(); movements.refresh(); catalog.refresh() }}>Actualizar</Button>
     </header>
+    <div className="vf-ops-kpi-strip" aria-label="Resumen de stock y envíos">
+      <div className="vf-ops-kpi-cell"><span>Envíos pendientes</span><strong className="numeric">{pendingShipments.length}</strong><small>Esperando recepción</small></div>
+      <div className="vf-ops-kpi-cell"><span>Envíos resueltos</span><strong className="numeric">{resolvedShipments.length}</strong><small>Recibidos o rechazados</small></div>
+      <div className="vf-ops-kpi-cell"><span>Productos activos</span><strong className="numeric">{catalog.data?.length ?? 0}</strong><small>En catálogo de sucursal</small></div>
+      <div className="vf-ops-kpi-cell"><span>Movimientos</span><strong className="numeric">{movements.data?.length ?? 0}</strong><small>Página actual</small></div>
+    </div>
     {status && <Message type="success">{status}</Message>}
 
     {branch.rol === 'jefe' && (
@@ -501,6 +602,108 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
     </div>
 
     {branch.rol === 'supervisor' && (
+      <section className="commerce-panel commerce-table-panel" aria-labelledby="catalog-admin-title">
+        <div className="commerce-section-head">
+          <h3 id="catalog-admin-title"><Pill size={18} aria-hidden /> Catálogo, precios y medicamentos</h3>
+          <span>Editar precio actualiza la tienda y dispara la bitácora de precios</span>
+        </div>
+
+        {editingProduct && (
+          <form className="commerce-form vf-shift-form" onSubmit={saveProductEdit}>
+            <h4>Editando producto #{editingProduct.codigo} · {editingProduct.nombre}</h4>
+            <div className="commerce-inline">
+              <label>Nombre<input name="nombre" defaultValue={editingProduct.nombre} maxLength={100} required /></label>
+              <label>Presentación<input name="presentacion" defaultValue={editingProduct.presentacion ?? ''} maxLength={100} required /></label>
+              <label>Categoría
+                <select name="categoriaId" defaultValue={editingProduct.categoriaId ?? ''} required>
+                  <option value="">Elige categoría</option>
+                  {categories.data?.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="commerce-inline">
+              <label>Precio de compra (Bs)<input name="precioCompra" type="number" min={0} step={0.01} defaultValue={editingProduct.precioCompraCentavos != null ? (editingProduct.precioCompraCentavos / 100).toFixed(2) : ''} /></label>
+              <label>Precio de venta (Bs)<input name="precioVenta" type="number" min={0.01} step={0.01} defaultValue={(editingProduct.precioVentaCentavos / 100).toFixed(2)} required /></label>
+              <label>Descripción<input name="descripcion" defaultValue={editingProduct.descripcion ?? ''} maxLength={200} /></label>
+            </div>
+            {productEditAction.error && <Message type="error">{productEditAction.error}</Message>}
+            <div className="commerce-order-actions">
+              <Button type="submit" disabled={productEditAction.busy}>{productEditAction.busy ? 'Guardando…' : 'Guardar cambios'}</Button>
+              <Button type="button" variant="ghost" disabled={productEditAction.busy} onClick={() => setEditingProduct(null)}>Cancelar</Button>
+            </div>
+          </form>
+        )}
+
+        {editingMed && (
+          <form className="commerce-form vf-shift-form" onSubmit={saveMedication}>
+            <h4>Especialización medicamento · #{editingMed.codigo} {editingMed.nombre}</h4>
+            <div className="commerce-inline">
+              <label>Laboratorio
+                <select name="laboratorioId" defaultValue={editingMed.medicamento?.laboratorioId ?? ''} required>
+                  <option value="">Selecciona laboratorio</option>
+                  {adminRefs.data?.laboratorios.map(lab => <option key={lab.id} value={lab.id}>{lab.nombre}</option>)}
+                </select>
+              </label>
+              <label>Fecha de vencimiento
+                <input name="fechaVencimiento" type="date" defaultValue={editingMed.medicamento?.fechaVencimiento ?? ''} />
+              </label>
+              <label>Acción terapéutica
+                <input name="accionTerapeutica" maxLength={100} defaultValue={editingMed.medicamento?.accionTerapeutica ?? ''} placeholder="Ej. Analgésico / Antipirético" />
+              </label>
+            </div>
+            {medEditAction.error && <Message type="error">{medEditAction.error}</Message>}
+            <div className="commerce-order-actions">
+              <Button type="submit" disabled={medEditAction.busy}>{medEditAction.busy ? 'Guardando…' : 'Guardar medicamento'}</Button>
+              {editingMed.medicamento && (
+                <Button type="button" variant="secondary" disabled={medEditAction.busy} onClick={() => void medEditAction.run(async () => {
+                  await send(`/admin/medicamentos/${editingMed.codigo}` + query({ farmacia: branch.id }), undefined, 'DELETE')
+                  setEditingMed(null)
+                  adminProducts.refresh()
+                  setStatus(`Especialización medicamento retirada de #${editingMed.codigo}.`)
+                })}>Quitar ficha</Button>
+              )}
+              <Button type="button" variant="ghost" disabled={medEditAction.busy} onClick={() => setEditingMed(null)}>Cancelar</Button>
+            </div>
+          </form>
+        )}
+
+        {adminProducts.loading && <Message>Cargando catálogo…</Message>}
+        {adminProducts.error && <Message type="error" retry={adminProducts.refresh}>{adminProducts.error}</Message>}
+        {!!adminProducts.data?.length && (
+          <div className="commerce-table-scroll" tabIndex={0} role="region" aria-label="Tabla de catálogo y medicamentos">
+            <table className="commerce-table">
+              <thead>
+                <tr><th>Cód.</th><th>Producto</th><th>Categoría</th><th>Precio venta</th><th>Stock</th><th>Medicamento</th><th>Acciones</th></tr>
+              </thead>
+              <tbody>
+                {adminProducts.data.map(prod => (
+                  <tr key={prod.codigo}>
+                    <th scope="row" className="numeric">#{prod.codigo}</th>
+                    <td><strong>{prod.nombre}</strong>{prod.presentacion && <small className="muted"> · {prod.presentacion}</small>}</td>
+                    <td>{prod.categoriaNombre ?? 'Sin categoría'}</td>
+                    <td className="numeric"><strong>{money(prod.precioVentaCentavos)}</strong></td>
+                    <td className="numeric">{prod.stock}</td>
+                    <td>
+                      {prod.medicamento
+                        ? <span className="vf-med-tag">{prod.medicamento.laboratorioNombre ?? 'Lab.'}{prod.medicamento.accionTerapeutica ? ` · ${prod.medicamento.accionTerapeutica}` : ''}</span>
+                        : <span className="muted">No aplica</span>}
+                    </td>
+                    <td>
+                      <div className="vf-inline-actions">
+                        <Button variant="ghost" onClick={() => { setEditingMed(null); setEditingProduct(prod) }}><Pencil size={14} aria-hidden /> Precio</Button>
+                        <Button variant="ghost" onClick={() => { setEditingProduct(null); setEditingMed(prod) }}><Pill size={14} aria-hidden /> Medicamento</Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    )}
+
+    {branch.rol === 'supervisor' && (
       <section className="commerce-panel commerce-table-panel" aria-labelledby="supervisor-shipments-title">
         <h3 id="supervisor-shipments-title">Envíos de stock a esta sucursal</h3>
         {shipments.loading && <Message>Consultando envíos…</Message>}
@@ -586,6 +789,12 @@ export function HistoryDesk({ branches, userId }: { branches: StaffBranch[]; use
     {history.loading && <Message>Consultando ventas…</Message>}
     {history.error && <Message type="error" retry={history.refresh}>{history.error}</Message>}
     {history.data && <>
+      <div className="vf-ops-kpi-strip" aria-label="Resumen del periodo">
+        <div className="vf-ops-kpi-cell"><span>Total recaudado</span><strong className="numeric">{money(history.data.ranking.reduce((s, r) => s + r.totalCentavos, 0))}</strong><small>Ventas vigentes del periodo</small></div>
+        <div className="vf-ops-kpi-cell"><span>Operaciones</span><strong className="numeric">{history.data.ranking.reduce((s, r) => s + r.ventas, 0)}</strong><small>Comprobantes emitidos</small></div>
+        <div className="vf-ops-kpi-cell"><span>Unidades vendidas</span><strong className="numeric">{history.data.ranking.reduce((s, r) => s + r.unidades, 0)}</strong><small>Ítems despachados</small></div>
+        <div className="vf-ops-kpi-cell"><span>Sucursales</span><strong className="numeric">{history.data.ranking.length}</strong><small>En comparativa</small></div>
+      </div>
       <section className="commerce-panel" aria-label="Comparación de sucursales">
         <h3>Ventas por sucursal</h3>
         {history.data.ranking.length ? (() => {

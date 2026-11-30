@@ -90,6 +90,17 @@ export function OrdersDesk({ branch, userId, staffRole }: { branch: number; user
     [feed, ownOnly, userId, search],
   )
   const feedLength = feed?.length ?? 0
+  const counts = useMemo(() => {
+    let confirmado = 0
+    let preparando = 0
+    let listo = 0
+    for (const o of feed ?? []) {
+      if (o.estado === 'confirmado') confirmado++
+      else if (o.estado === 'en_preparacion') preparando++
+      else if (o.estado === 'listo' || o.estado === 'en_camino') listo++
+    }
+    return { confirmado, preparando, listo }
+  }, [feed])
   return <section aria-label="Bandeja de pedidos">
     <header className="commerce-desk-heading">
       <div>
@@ -100,6 +111,14 @@ export function OrdersDesk({ branch, userId, staffRole }: { branch: number; user
       </div>
       <Button variant="secondary" onClick={orders.refresh}>Actualizar</Button>
     </header>
+    {orders.data && (
+      <div className="vf-ops-kpi-strip" aria-label="Resumen de cola de pedidos">
+        <div className="vf-ops-kpi-cell"><span>Pedidos visibles</span><strong className="numeric">{visible.length}</strong><small>{outgoing ? 'Salidas y devoluciones' : 'Cola activa'}</small></div>
+        <div className="vf-ops-kpi-cell"><span>Confirmados</span><strong className="numeric">{counts.confirmado}</strong><small>Pendientes de tomar</small></div>
+        <div className="vf-ops-kpi-cell"><span>En preparación</span><strong className="numeric">{counts.preparando}</strong><small>Asignados en curso</small></div>
+        <div className="vf-ops-kpi-cell"><span>Listos / En camino</span><strong className="numeric">{counts.listo}</strong><small>Próximos a entrega</small></div>
+      </div>
+    )}
     {newest > 0 && <Message><span className="commerce-inbox"><Inbox size={18} aria-hidden />
       {newest === 1 ? '1 pedido pendiente de tomar' : `${newest} pedidos pendientes de tomar`}
       <button className="commerce-text-button" onClick={() => setSeen(previous => {

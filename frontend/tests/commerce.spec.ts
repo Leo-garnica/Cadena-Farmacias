@@ -103,8 +103,26 @@ async function mockCommerceApi(context: BrowserContext, options: {
   const asignaciones: Array<{
     id: number; empleadoSub: string; empleadoNombre: string; empleadoRol: 'jefe' | 'empleado'
     turnoId: number; turnoNombre: string; horaInicio: string; horaFin: string
-    fechaInicio: string; fechaFin: string | null; vigente: boolean
+    fechaInicio: string; fechaFin: string | null; estado: 'vigente' | 'programado' | 'finalizado'; vigente: boolean
   }> = []
+  const adminCustomers: Array<{ id: number; nombres: string; apellidos: string; telefono: string | null; direccion: string | null; correo: string | null }> = [
+    { id: 1, nombres: 'Ana', apellidos: 'Pérez', telefono: '70012345', direccion: 'Av. Heroínas #120', correo: 'ana@correo.test' },
+  ]
+  const adminDiscounts: Array<{ id: number; codigoProducto: number; productoNombre: string; presentacion: string | null; precioVentaCentavos: number; descripcion: string; porcentaje: number; fechaInicio: string; fechaFin: string; estado: 'vigente' | 'programado' | 'vencido' }> = [
+    { id: 10, codigoProducto: 101, productoNombre: 'Paracetamol', presentacion: 'Caja', precioVentaCentavos: 600, descripcion: 'Semana de la salud', porcentaje: 20, fechaInicio: '2026-11-01', fechaFin: '2026-12-31', estado: 'vigente' },
+  ]
+  const adminPayrolls: Array<{ id: number; empleadoId: number; empleadoNombre: string; cargoNombre: string | null; farmacia: number; sueldoBaseCentavos: number; antiguedadCentavos: number; bonosCentavos: number; descuentosCentavos: number; totalCobrarCentavos: number; fechaElaboracion: string; fechaCobro: string | null }> = [
+    { id: 20, empleadoId: 30005, empleadoNombre: 'Caja Centro', cargoNombre: 'Atención al cliente', farmacia: 1, sueldoBaseCentavos: 280000, antiguedadCentavos: 20000, bonosCentavos: 15000, descuentosCentavos: 10000, totalCobrarCentavos: 305000, fechaElaboracion: '2026-11-30', fechaCobro: '2026-12-01' },
+  ]
+  const adminUsers: Array<{ id: number; nombreUsuario: string; empleadoId: number; empleadoNombre: string; rolId: number; rolNombre: string; estado: 'ACTIVO' | 'INACTIVO' }> = [
+    { id: 7, nombreUsuario: 'caja.centro', empleadoId: 30005, empleadoNombre: 'Caja Centro', rolId: 2, rolNombre: 'Cajero', estado: 'ACTIVO' },
+  ]
+  const adminEmployees = [
+    { id: 30005, nombreCompleto: 'Caja Centro', cargoId: 1, cargoNombre: 'Atención al cliente', farmacia: 1, farmaciaNombre: 'Sucursal Centro', direccion: 'Av. América', telefono: '70112233', fechaNacimiento: '1998-05-10', fechaIngreso: '2024-02-01', tituloProfesional: 'Auxiliar de Farmacia' },
+  ]
+  const adminBranches = [
+    { id: 1, nombre: 'Sucursal Centro', ciudadId: 1, ciudadNombre: 'Cochabamba', departamento: 'Cochabamba', direccion: 'Dirección de práctica A', telefono: '44223344' },
+  ]
   const requests: Array<{ id: number; nombre: string; correo: string; sucursal: number; rol: 'jefe' | 'empleado'; estado: 'pendiente' | 'aprobada' | 'rechazada' }> = [
     { id: 51, nombre: 'Nuevo Operador', correo: 'nuevo@vitafarma.test', sucursal: 1, rol: 'jefe', estado: 'pendiente' },
   ]
@@ -336,12 +354,91 @@ async function mockCommerceApi(context: BrowserContext, options: {
         horaFin: shift.horaFin,
         fechaInicio: body.fechaInicio,
         fechaFin: body.fechaFin ?? null,
+        estado: 'vigente' as const,
         vigente: true,
       }
       asignaciones.unshift(assigned)
       emp.turno = { id: shift.id, nombre: shift.nombre, horaInicio: shift.horaInicio, horaFin: shift.horaFin, fechaInicio: body.fechaInicio, fechaFin: body.fechaFin ?? null }
       return route.fulfill({ status: 201, json: assigned })
     }
+    if (/^\/accesos\/turnos\/\d+$/.test(path) && method === 'DELETE') {
+      const id = Number(path.split('/').pop())
+      const idx = asignaciones.findIndex(a => a.id === id)
+      if (idx >= 0) asignaciones.splice(idx, 1)
+      return route.fulfill({ json: { id, eliminado: true } })
+    }
+    if (path === '/admin/referencias' && method === 'GET') {
+      return route.fulfill({
+        json: {
+          categorias: [{ id: 1, nombre: 'Medicamentos' }, { id: 2, nombre: 'Insumos' }],
+          laboratorios: [{ id: 1, nombre: 'Lab Vita' }],
+          cargos: [{ id: 1, nombre: 'Atención al cliente', sueldoBaseCentavos: 280000 }, { id: 2, nombre: 'Jefe de sucursal', sueldoBaseCentavos: 450000 }],
+          roles: [{ id: 1, nombre: 'Administrador', descripcion: null }, { id: 2, nombre: 'Cajero', descripcion: null }],
+          ciudades: [{ id: 1, nombre: 'Cochabamba', departamento: 'Cochabamba' }],
+          empleados: [{ id: 30005, nombre: 'Caja Centro', farmacia: 1, cargoId: 1, cargoNombre: 'Atención al cliente', sueldoBaseCargoCentavos: 280000 }],
+        },
+      })
+    }
+    if (path === '/admin/clientes' && method === 'GET') return route.fulfill({ json: adminCustomers })
+    if (path === '/admin/clientes' && method === 'POST') {
+      const b = req.postDataJSON() as { nombres: string; apellidos: string; telefono?: string | null; direccion?: string | null; correo?: string | null }
+      const row = { id: 100 + adminCustomers.length + 1, nombres: b.nombres, apellidos: b.apellidos, telefono: b.telefono ?? null, direccion: b.direccion ?? null, correo: b.correo ?? null }
+      adminCustomers.unshift(row)
+      return route.fulfill({ status: 201, json: row })
+    }
+    if (/^\/admin\/clientes\/\d+$/.test(path) && method === 'DELETE') {
+      const id = Number(path.split('/').pop())
+      const idx = adminCustomers.findIndex(c => c.id === id)
+      if (idx >= 0) adminCustomers.splice(idx, 1)
+      return route.fulfill({ json: { id, eliminado: true } })
+    }
+    if (path === '/admin/descuentos' && method === 'GET') return route.fulfill({ json: adminDiscounts })
+    if (path === '/admin/descuentos' && method === 'POST') {
+      const b = req.postDataJSON() as { codigoProducto: number; descripcion: string; porcentaje: number; fechaInicio: string; fechaFin: string }
+      const prod = (localCatalog[1] ?? []).find(p => p.codigo === b.codigoProducto)
+      const row = { id: 10 + adminDiscounts.length + 1, codigoProducto: b.codigoProducto, productoNombre: prod?.nombre ?? 'Producto', presentacion: prod?.presentacion ?? null, precioVentaCentavos: prod?.precioCentavos ?? 600, descripcion: b.descripcion, porcentaje: b.porcentaje, fechaInicio: b.fechaInicio, fechaFin: b.fechaFin, estado: 'vigente' as const }
+      adminDiscounts.unshift(row)
+      return route.fulfill({ status: 201, json: row })
+    }
+    if (/^\/admin\/descuentos\/\d+$/.test(path) && method === 'DELETE') {
+      const id = Number(path.split('/').pop())
+      const idx = adminDiscounts.findIndex(d => d.id === id)
+      if (idx >= 0) adminDiscounts.splice(idx, 1)
+      return route.fulfill({ json: { id, eliminado: true } })
+    }
+    if (path === '/admin/planillas' && method === 'GET') return route.fulfill({ json: adminPayrolls })
+    if (path === '/admin/planillas' && method === 'POST') {
+      const b = req.postDataJSON() as { empleadoId: number; farmacia: number; sueldoBaseCentavos: number; antiguedadCentavos: number; bonosCentavos: number; descuentosCentavos: number; fechaElaboracion: string; fechaCobro?: string | null }
+      const row = { id: 20 + adminPayrolls.length + 1, empleadoId: b.empleadoId, empleadoNombre: 'Caja Centro', cargoNombre: 'Atención al cliente', farmacia: b.farmacia, sueldoBaseCentavos: b.sueldoBaseCentavos, antiguedadCentavos: b.antiguedadCentavos, bonosCentavos: b.bonosCentavos, descuentosCentavos: b.descuentosCentavos, totalCobrarCentavos: b.sueldoBaseCentavos + b.antiguedadCentavos + b.bonosCentavos - b.descuentosCentavos, fechaElaboracion: b.fechaElaboracion, fechaCobro: b.fechaCobro ?? null }
+      adminPayrolls.unshift(row)
+      return route.fulfill({ status: 201, json: row })
+    }
+    if (path === '/admin/usuarios' && method === 'GET') return route.fulfill({ json: adminUsers })
+    if (path === '/admin/usuarios' && method === 'POST') {
+      const b = req.postDataJSON() as { nombreUsuario: string; empleadoId: number; rolId: number; estado: 'ACTIVO' | 'INACTIVO' }
+      const row = { id: 50 + adminUsers.length + 1, nombreUsuario: b.nombreUsuario, empleadoId: b.empleadoId, empleadoNombre: 'Caja Centro', rolId: b.rolId, rolNombre: 'Cajero', estado: b.estado }
+      adminUsers.unshift(row)
+      return route.fulfill({ status: 201, json: row })
+    }
+    if (path === '/admin/productos' && method === 'GET') {
+      const branchId = Number(url.searchParams.get('farmacia') ?? '1')
+      return route.fulfill({
+        json: (localCatalog[branchId] ?? []).map(p => ({
+          codigo: p.codigo, nombre: p.nombre, presentacion: p.presentacion, descripcion: null,
+          categoriaId: 1, categoriaNombre: 'Medicamentos', precioCompraCentavos: 350, precioVentaCentavos: p.precioCentavos,
+          stock: p.disponible, medicamento: null,
+        })),
+      })
+    }
+    if (/^\/admin\/productos\/\d+$/.test(path) && method === 'PATCH') {
+      const code = Number(path.split('/').pop())
+      const b = req.postDataJSON() as { farmacia: number; nombre: string; precioVentaCentavos: number }
+      const prod = (localCatalog[b.farmacia] ?? []).find(p => p.codigo === code)
+      if (prod) { prod.nombre = b.nombre; prod.precioCentavos = b.precioVentaCentavos }
+      return route.fulfill({ json: { codigo: code } })
+    }
+    if (path === '/admin/empleados' && method === 'GET') return route.fulfill({ json: adminEmployees })
+    if (path === '/admin/sucursales' && method === 'GET') return route.fulfill({ json: adminBranches })
     return route.fulfill({ status: 404, json: { message: 'Ruta de comercio no simulada: ' + path } })
   })
 
@@ -626,7 +723,7 @@ test('operaciones de empleado: tomar, preparar, entregar, venta presencial y red
   await expect(page).toHaveURL(`${commerceOrigin}/`)
 })
 
-test('jefe de sucursal: solo gestiona pedidos (sin caja ni historial), confirma envíos de stock y asigna turnos', async ({ page, context }) => {
+test('jefe de sucursal: solo gestiona pedidos (sin caja ni historial), confirma envíos de stock y asigna turnos', async ({ page, context }, info) => {
   await seedAuth(page)
   const api = await mockCommerceApi(context, {
     identity: {
@@ -653,24 +750,41 @@ test('jefe de sucursal: solo gestiona pedidos (sin caja ni historial), confirma 
 
   // Confirmar envío de stock pendiente enviado por el supervisor
   await page.getByRole('button', { name: 'Stock y catálogo' }).click()
+  await page.mouse.move(700, 300)
   await expect(page.getByText(/Envío #301 · Paracetamol/)).toBeVisible()
+  await expect.poll(async () => (await page.locator('.vf-ops-rail').boundingBox())?.width ?? 999).toBeLessThanOrEqual(66)
+  await page.screenshot({ path: info.outputPath('operaciones-jefe-stock-1280.png'), fullPage: true })
   await page.getByRole('button', { name: 'Confirmar recepción' }).click()
   await expect(page.getByText(/Recepción confirmada: envío #301/)).toBeVisible()
 
-  // Asignar turno de entrada/salida en Personal y horarios
+  // Asignar y eliminar turno de entrada/salida en Personal y horarios
   await page.getByRole('button', { name: 'Personal y horarios' }).click()
   await page.getByLabel('Empleado').selectOption('22222222-2222-4222-8222-222222222222')
   await page.getByLabel('Turno (entrada – salida)').selectOption('1')
   await page.getByRole('button', { name: 'Asignar turno' }).click()
   await expect(page.getByText(/Turno asignado: Caja Centro · Turno Mañana \(07:00 – 15:00\)/)).toBeVisible()
   await expect(page.getByRole('cell', { name: '07:00' })).toBeVisible()
+  await page.getByRole('button', { name: 'Eliminar turno de Caja Centro' }).click()
+  await page.getByRole('button', { name: 'Confirmar eliminación' }).click()
+  await expect(page.getByText('Turno eliminado correctamente.')).toBeVisible()
+
+  // Administración para Jefe: Clientes CRUD, Descuentos y Planillas en solo lectura, sin Usuarios ni Sucursales
+  await page.getByRole('button', { name: 'Administración' }).click()
+  await expect(page.getByRole('button', { name: 'Usuarios del sistema' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sucursales' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Descuentos' }).click()
+  await expect(page.getByText(/Vista de solo lectura/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Nuevo descuento' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Planillas salariales' }).click()
+  await expect(page.getByText(/Vista de solo lectura de tu sucursal/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Nueva planilla' })).toHaveCount(0)
 
   // Cerrar sesión redirige directo a /
   await page.getByRole('button', { name: 'Cerrar sesión' }).click()
   await expect(page).toHaveURL(`${commerceOrigin}/`)
 })
 
-test('supervisión: historial con ranking, envío de stock pendiente, alta de producto y personal', async ({ page, context }) => {
+test('supervisión: historial, envío pendiente, alta/edición de producto, administración completa y capturas', async ({ page, context }, info) => {
   await seedAuth(page)
   await mockCommerceApi(context, {
     identity: {
@@ -703,6 +817,35 @@ test('supervisión: historial con ranking, envío de stock pendiente, alta de pr
   await expect(page.getByText('Nuevo Operador')).toBeVisible()
   await page.getByRole('button', { name: 'Aprobar' }).click()
   await expect(page.getByText('Solicitud aprobada.')).toBeVisible()
+
+  // Administración completa (Supervisor): Clientes, Descuentos, Planillas, Usuarios, Empleados, Sucursales
+  await page.getByRole('button', { name: 'Administración' }).click()
+  await expect(page.getByRole('heading', { name: 'Directorio de clientes' })).toBeVisible()
+  await page.getByRole('button', { name: 'Nuevo cliente' }).click()
+  await page.getByLabel('Nombres').fill('Carlos')
+  await page.getByLabel('Apellidos').fill('Rojas')
+  await page.getByRole('button', { name: 'Guardar cliente' }).click()
+  await expect(page.getByText('Cliente registrado correctamente.')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Descuentos' }).click()
+  await page.mouse.move(700, 300)
+  await page.waitForTimeout(240)
+  await expect(page.getByText('Semana de la salud')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('admin-descuentos-1280.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Nuevo descuento' }).click()
+  await page.getByRole('combobox', { name: /Producto/ }).selectOption('101')
+  await page.getByLabel('Porcentaje (%)').fill('15')
+  await page.getByLabel('Descripción').fill('Descuento defensa')
+  await page.getByRole('button', { name: 'Guardar descuento' }).click()
+  await expect(page.getByText(/Descuento creado/)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Planillas salariales' }).click()
+  await expect(page.getByRole('heading', { name: /Planillas salariales/ })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('admin-planillas-1280.png'), fullPage: true })
+
+  await page.getByRole('button', { name: 'Usuarios del sistema' }).click()
+  await expect(page.getByText('caja.centro')).toBeVisible()
+  await expect(page.getByText(/Las contraseñas nunca se leen/)).toBeVisible()
 
   // Cerrar sesión redirige directo a /
   await page.getByRole('button', { name: 'Cerrar sesión' }).click()
@@ -783,10 +926,24 @@ test('capturas visuales de acceso cliente, portal personal, pedidos y operacione
   await page.goto(`${commerceOrigin}/operaciones`)
   await expect(page.getByRole('heading', { name: 'Operaciones de sucursal' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Pedido #601' })).toBeVisible()
+
+  // Verificar rail colapsado (64px) y desplegado al pasar el mouse (248px)
+  const rail = page.locator('.vf-ops-rail')
+  const collapsedBox = await rail.boundingBox()
+  expect(collapsedBox!.width).toBeLessThanOrEqual(70)
   await page.screenshot({ path: info.outputPath('operaciones-pedidos-1280.png'), fullPage: true })
+
+  await rail.hover()
+  await page.waitForTimeout(260)
+  const expandedBox = await rail.boundingBox()
+  expect(expandedBox!.width).toBeGreaterThanOrEqual(235)
+  await page.screenshot({ path: info.outputPath('operaciones-rail-abierto-1280.png'), fullPage: true })
 
   await page.getByRole('button', { name: 'Historial de ventas' }).click()
   await expect(page.getByRole('heading', { name: 'Historial de ventas' })).toBeVisible()
+  // Alejar el mouse del rail para capturar el lienzo limpio
+  await page.mouse.move(700, 300)
+  await page.waitForTimeout(260)
   await page.screenshot({ path: info.outputPath('operaciones-historial-1280.png'), fullPage: true })
 
   // Comprobante / factura en pantalla e impresión (sin recortes)
