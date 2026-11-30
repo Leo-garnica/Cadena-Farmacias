@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common'
 import { CurrentIdentity, CurrentIdentityEmail, VerifiedIdentity } from '../../access/public.js'
 import { CommerceStaff } from './commerce-staff.service.js'
 import { actorId, bodyObject, emailField, identifier, isoDate, nameField, optionalIsoDate, resolution, staffRole } from './staff-input.js'
@@ -63,5 +63,10 @@ export class CommerceStaffController {
       isoDate(body.fechaInicio),
       optionalIsoDate(body.fechaFin),
     )
+  }
+
+  @Delete('accesos/turnos/:id')
+  deleteShift(@CurrentIdentity() subject: string, @Param('id') id: string) {
+    return this.staff.deleteShift(subject, identifier(id))
   }
 }

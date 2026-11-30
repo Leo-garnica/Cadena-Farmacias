@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ConflictException, ForbiddenException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common'
 import { commerceConnection } from '../dist/modules/access/public.js'
+import { deleteCustomer, parseDiscountInput, parsePayrollInput, updateProductRecord } from '../dist/modules/sales/commerce/admin.js'
 import { changeOrder, ownOrders, payOrder } from '../dist/modules/sales/commerce/orders.js'
 import { registerSale } from '../dist/modules/sales/commerce/sales.js'
 import { createStockShipment, lockInventory, resolveStockShipment } from '../dist/modules/sales/commerce/stock.js'
@@ -288,4 +289,55 @@ test('envio_stock: supervisor crea envío pendiente sin alterar stock y jefe con
   assert.equal(received.estado, 'recibido')
   assert.equal(queries.filter(q => q.sql.includes('UPDATE public.stock')).length, 1)
   assert.equal(queries.filter(q => q.sql.includes('INSERT INTO public.movimiento_stock')).length, 1)
+})
+
+test('admin: valida planillas salariales, descuentos, borrado protegido de clientes y auditoría de cambio de precio', async () => {
+  const payroll = parsePayrollInput({
+    farmacia: 1, empleadoId: 30005, sueldoBaseCentavos: 350000, antiguedadCentavos: 25000,
+    bonosCentavos: 15000, descuentosCentavos: 10000, fechaElaboracion: '2026-11-30', fechaCobro: '2026-12-01',
+  })
+  assert.equal(payroll.totalCobrarCentavos, 380000)
+
+  assert.throws(() => parsePayrollInput({
+    farmacia: 1, empleadoId: 30005, sueldoBaseCentavos: 10000, antiguedadCentavos: 0,
+    bonosCentavos: 0, descuentosCentavos: 20000, fechaElaboracion: '2026-11-30',
+  }), BadRequestException)
+
+  assert.throws(() => parseDiscountInput({
+    farmacia: 1, codigoProducto: 101, descripcion: 'Promo', porcentaje: 120,
+    fechaInicio: '2026-12-01', fechaFin: '2026-12-10',
+  }), BadRequestException)
+
+  assert.throws(() => parseDiscountInput({
+    farmacia: 1, codigoProducto: 101, descripcion: 'Promo', porcentaje: 15,
+    fechaInicio: '2026-12-10', fechaFin: '2026-12-01',
+  }), BadRequestException)
+
+  // Cliente con ventas existentes no puede eliminarse (409 Conflict)
+  await assert.rejects(() => deleteCustomer({
+    async query(sql) {
+      if (sql.includes('FROM public.cliente WHERE id_cliente=$1')) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('FROM public.venta WHERE id_cliente=$1')) return { rows: [{}], rowCount: 1 }
+      assert.fail('Unexpected query: ' + sql)
+    },
+  }, 1, 1, true), ConflictException)
+
+  // Editar precio fija vitafarma.id_usuario antes del UPDATE para el trigger t3_registrar_cambio_precio
+  const priceQueries = []
+  await updateProductRecord({
+    async query(sql, params) {
+      priceQueries.push({ sql, params })
+      if (sql.includes('FROM public.categoria')) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('FROM public.usuario ORDER BY id_usuario')) return { rows: [{ id_usuario: 7 }], rowCount: 1 }
+      if (sql.includes("set_config('vitafarma.id_usuario'")) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('UPDATE public.producto')) return { rows: [], rowCount: 1 }
+      if (sql.includes('FROM public.producto p')) {
+        return { rows: [{ codigo: 101, nombre: 'Paracetamol', presentacion: 'Caja', descripcion: null, categoriaId: 1, categoriaNombre: 'Medicamentos', precioCompraCentavos: 400, precioVentaCentavos: 750, stock: 8, medicamento: null }], rowCount: 1 }
+      }
+      assert.fail('Unexpected query: ' + sql)
+    },
+  }, 101, 1, { nombre: 'Paracetamol', presentacion: 'Caja', categoriaId: 1, precioVentaCentavos: 750, precioCompraCentavos: 400 })
+  const actorIdx = priceQueries.findIndex(q => q.sql.includes("set_config('vitafarma.id_usuario'"))
+  const updateIdx = priceQueries.findIndex(q => q.sql.includes('UPDATE public.producto'))
+  assert.ok(actorIdx >= 0 && updateIdx > actorIdx)
 })

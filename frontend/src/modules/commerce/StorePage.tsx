@@ -42,8 +42,11 @@ const ProductCard = memo(function ProductCard({
 }) {
   const media = productMedia(product)
   const limitReached = !product.disponible || quantity >= Math.min(99, product.disponible) || locked
+  const discountPct = product.descuentoPorcentaje ?? 0
+  const hasDiscount = discountPct > 0 && (product.precioOriginalCentavos ?? 0) > product.precioCentavos
   return <article className="vf-product">
     <div className="vf-product-media">
+      {hasDiscount && <span className="vf-discount-badge">-{Math.round(discountPct)}%</span>}
       <img
         src={media.src}
         alt=""
@@ -62,7 +65,10 @@ const ProductCard = memo(function ProductCard({
         </span>
       </div>
       <h3>{product.nombre}</h3>
-      <strong className="vf-price">{money(product.precioCentavos)}</strong>
+      <div className="vf-price-row">
+        <strong className="vf-price">{money(product.precioCentavos)}</strong>
+        {hasDiscount && <span className="vf-price-old numeric">{money(product.precioOriginalCentavos!)}</span>}
+      </div>
       <div className="vf-buy">
         <Button
           variant="secondary"

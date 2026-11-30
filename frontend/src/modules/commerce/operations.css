@@ -1,0 +1,775 @@
+/* ============================================================================
+   VitaFarma · Operaciones de sucursal — Concepto 1 (Mesa Bancaria)
+   + Rail lateral desplegable al hover (64px -> 248px) con tonos azul cobalto
+   Scope estricto: .vf-ops-app (no altera Tienda, Mis pedidos ni Comprobante)
+   ============================================================================ */
+
+.vf-ops-app {
+  --ops-rail-collapsed: 64px;
+  --ops-rail-expanded: 248px;
+  --ops-line: #E2E8F0;
+  --ops-line-soft: #EDF2F7;
+  --ops-tint: #F7F9FC;
+  --ops-canvas: #FFFFFF;
+  min-height: 100dvh;
+  background: var(--ops-canvas);
+  color: var(--text);
+}
+
+/* ── Rail lateral Obsidiana con brillos azul cobalto animados ── */
+.vf-ops-rail {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  width: var(--ops-rail-collapsed);
+  overflow: clip;
+  isolation: isolate;
+  background: linear-gradient(176deg, #060912 0%, #091022 48%, #0D1E4B 100%);
+  color: #CBD5E1;
+  border-right: 1px solid rgb(147 197 253 / 16%);
+  transition: width 210ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 210ms ease-out;
+}
+
+.vf-ops-rail::before,
+.vf-ops-rail::after {
+  content: '';
+  position: absolute;
+  inset: -18%;
+  pointer-events: none;
+  z-index: 0;
+  will-change: opacity, transform;
+}
+.vf-ops-rail::before {
+  background:
+    radial-gradient(260px circle at 85% 18%, rgb(21 98 255 / 62%) 0%, rgb(14 66 212 / 26%) 46%, transparent 72%),
+    radial-gradient(240px circle at 20% 56%, rgb(14 136 255 / 38%) 0%, transparent 66%);
+  animation: vf-cobalt-shimmer-a 6.8s ease-in-out infinite;
+}
+.vf-ops-rail::after {
+  background:
+    radial-gradient(260px circle at 18% 84%, rgb(29 124 255 / 54%) 0%, rgb(11 52 178 / 22%) 46%, transparent 72%),
+    radial-gradient(220px circle at 78% 42%, rgb(18 76 238 / 46%) 0%, transparent 66%);
+  animation: vf-cobalt-shimmer-b 8.6s ease-in-out infinite;
+}
+
+.vf-ops-rail.is-expanded,
+.vf-ops-rail:has(:focus-visible),
+.vf-ops-rail.is-mobile-open {
+  width: var(--ops-rail-expanded);
+  box-shadow: 20px 0 48px rgb(7 10 18 / 34%);
+}
+
+.vf-ops-rail-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+}
+
+.vf-ops-rail-head {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 13px;
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+  flex-shrink: 0;
+  overflow: clip;
+}
+
+.vf-ops-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+  color: #FFFFFF;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: clip;
+}
+.vf-ops-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: rgb(29 107 255 / 26%);
+  border: 1px solid rgb(147 197 253 / 48%);
+  color: #FFFFFF;
+  font: 700 18px/1 system-ui;
+}
+.vf-ops-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+.vf-ops-brand-text strong {
+  font: 800 18px/1.05 var(--font-heading);
+  letter-spacing: -0.03em;
+  color: #FFFFFF;
+}
+.vf-ops-brand-text small {
+  font-size: 11px;
+  color: #93C5FD;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.vf-ops-mobile-close {
+  display: none;
+  border: 0;
+  background: rgb(255 255 255 / 10%);
+  color: #FFFFFF;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  place-items: center;
+}
+
+.vf-ops-rail-branch-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 13px;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  min-height: 50px;
+  flex-shrink: 0;
+  overflow: clip;
+  white-space: nowrap;
+}
+.vf-ops-rail-dot {
+  width: 36px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.vf-ops-rail-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #60A5FA;
+  box-shadow: 0 0 0 4px rgb(59 130 246 / 22%);
+}
+.vf-ops-rail-branch-summary strong {
+  display: block;
+  font-size: 12px;
+  color: #F1F5F9;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 174px;
+}
+.vf-ops-rail-branch-summary small {
+  display: block;
+  font-size: 11px;
+  color: #94A3B8;
+}
+
+.vf-ops-rail-nav {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: clip;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vf-ops-rail-group {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #7C92B8;
+  font-weight: 700;
+  padding: 10px 10px 4px;
+  white-space: nowrap;
+  overflow: clip;
+}
+.vf-ops-rail-group:first-child { padding-top: 2px; }
+
+.vf-ops-rail-btn {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 42px;
+  padding: 3px 3px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #B8C7E0;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  text-align: left;
+  white-space: nowrap;
+  overflow: clip;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.vf-ops-rail-btn:hover {
+  background: rgb(255 255 255 / 8%);
+  color: #FFFFFF;
+}
+.vf-ops-rail-btn[aria-current='page'] {
+  background: linear-gradient(90deg, rgb(21 76 199 / 92%) 0%, rgb(29 107 255 / 66%) 100%);
+  border-color: rgb(147 197 253 / 36%);
+  color: #FFFFFF;
+  font-weight: 600;
+  box-shadow: 0 6px 16px rgb(21 76 199 / 30%);
+}
+
+.vf-ops-rail-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 6px;
+}
+
+.vf-ops-rail-label {
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-6px);
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.vf-ops-rail.is-expanded .vf-ops-rail-label,
+.vf-ops-rail:has(:focus-visible) .vf-ops-rail-label,
+.vf-ops-rail.is-mobile-open .vf-ops-rail-label {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+.vf-ops-rail-foot {
+  padding: 10px;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  flex-shrink: 0;
+}
+.vf-ops-rail-signout .button {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  justify-content: flex-start;
+  gap: 18px;
+  border-radius: 8px;
+  color: transparent;
+  background: transparent;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: clip;
+  transition: color 150ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+.vf-ops-rail-signout .button svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: #CBD8EE;
+}
+.vf-ops-rail.is-expanded .vf-ops-rail-signout .button,
+.vf-ops-rail:has(:focus-visible) .vf-ops-rail-signout .button,
+.vf-ops-rail.is-mobile-open .vf-ops-rail-signout .button {
+  color: #CBD8EE;
+}
+.vf-ops-rail-signout .button:hover {
+  background: rgb(255 255 255 / 10%);
+  color: #FFFFFF;
+  border-color: rgb(255 255 255 / 12%);
+}
+.vf-ops-rail-signout .button:hover svg {
+  color: #FFFFFF;
+}
+
+/* ── Franja horizontal de métricas (sin tarjetas, dividida por líneas 1px) ── */
+.vf-ops-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--ops-line);
+  background: #FFFFFF;
+}
+.vf-ops-kpi-cell {
+  padding: 15px 28px;
+  border-right: 1px solid var(--ops-line);
+  min-width: 0;
+}
+.vf-ops-kpi-cell:last-child {
+  border-right: 0;
+}
+.vf-ops-kpi-cell span {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748B;
+}
+.vf-ops-kpi-cell strong {
+  display: block;
+  margin-top: 3px;
+  font: 800 22px/1.15 var(--font-heading);
+  color: var(--navy-deep);
+  letter-spacing: -0.03em;
+}
+.vf-ops-kpi-cell small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--brand);
+  font-weight: 500;
+}
+
+/* ── Lienzo principal continuo (Mesa Bancaria · Cero tarjetas flotantes) ── */
+.vf-ops-main {
+  margin-left: var(--ops-rail-collapsed);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--ops-canvas);
+}
+
+.vf-ops-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  min-height: 56px;
+  padding: 8px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  background: rgb(255 255 255 / 95%);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--ops-line);
+}
+
+.vf-ops-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vf-ops-mobile-trigger {
+  display: none;
+  border: 1px solid var(--ops-line);
+  background: #FFFFFF;
+  color: var(--navy-deep);
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.vf-ops-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.vf-ops-crumb h1 {
+  margin: 0;
+  font: 700 15px/1.2 var(--font-heading);
+  color: var(--muted);
+  letter-spacing: -0.01em;
+}
+.vf-ops-crumb-sep {
+  color: #CBD5E1;
+  font-weight: 500;
+}
+.vf-ops-crumb-section {
+  font: 700 15px/1.2 var(--font-heading);
+  color: var(--navy-deep);
+  letter-spacing: -0.01em;
+}
+
+.vf-ops-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.vf-ops-role-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #EEF3FE;
+  border: 1px solid #C8DAF9;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.vf-ops-branch-control select {
+  min-height: 36px;
+  padding: 5px 30px 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: var(--navy-deep);
+  font-size: 13px;
+  font-weight: 600;
+}
+.vf-ops-branch-control select:hover {
+  border-color: var(--brand);
+  background: #FFFFFF;
+}
+
+.vf-ops-canvas {
+  flex: 1;
+  min-width: 0;
+  background: var(--ops-canvas);
+  padding-bottom: 48px;
+}
+.vf-ops-pad { padding: 20px 28px; }
+
+/* ── Reemplazo total de recuadros flotantes por lienzo plano hairline ── */
+.vf-ops-canvas .commerce-desk-heading {
+  margin: 0;
+  padding: 20px 28px 16px;
+  border-bottom: 1px solid var(--ops-line);
+  background: #FFFFFF;
+  align-items: center;
+}
+.vf-ops-canvas .commerce-desk-heading h2 {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--navy-deep);
+  letter-spacing: -0.03em;
+}
+.vf-ops-canvas .commerce-desk-heading p {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+/* Mensajes inline integrados al flujo plano */
+.vf-ops-canvas > section > .commerce-message,
+.vf-ops-canvas .commerce-message {
+  border-radius: 6px;
+  box-shadow: none;
+  margin: 12px 28px;
+}
+.vf-ops-canvas .commerce-panel .commerce-message {
+  margin: 10px 0;
+}
+
+/* Barra de filtros pegada de borde a borde */
+.vf-ops-canvas .commerce-list-filters {
+  margin: 0;
+  padding: 12px 28px;
+  border: 0;
+  border-bottom: 1px solid var(--ops-line);
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--ops-tint);
+}
+
+/* Paneles convertidos en bandas estructurales planas sin sombras ni radios */
+.vf-ops-canvas .commerce-panel {
+  background: #FFFFFF;
+  border: 0;
+  border-bottom: 1px solid var(--ops-line);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 22px 28px;
+  margin: 0;
+}
+.vf-ops-canvas .commerce-table-panel {
+  margin-top: 0;
+}
+.vf-ops-canvas .commerce-panel > h3 {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--navy-deep);
+  margin-bottom: 12px;
+  letter-spacing: -0.01em;
+}
+
+/* Grilla 2 columnas dividida por línea vertical fina 1px (sin brecha ni tarjetas) */
+.vf-ops-canvas .commerce-desk-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0;
+  border-bottom: 1px solid var(--ops-line);
+  align-items: stretch;
+}
+.vf-ops-canvas .commerce-desk-grid > .commerce-panel {
+  border-bottom: 0;
+}
+.vf-ops-canvas .commerce-desk-grid > .commerce-panel:first-child {
+  border-right: 1px solid var(--ops-line);
+}
+
+/* Banda destacada de envíos pendientes (sin tarjeta redondeada) */
+.vf-ops-canvas .vf-pending-shipments {
+  background: #F4F8FF;
+  border-left: 3px solid var(--brand);
+  border-bottom: 1px solid #C8DAF9;
+}
+
+/* Cola de pedidos: grilla hairline limpia borde-a-borde */
+.vf-ops-canvas .commerce-order-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  margin-top: 0;
+  border-bottom: 1px solid var(--ops-line);
+  align-items: stretch;
+}
+.vf-ops-canvas .commerce-order {
+  border-left: 0;
+  border-top: 3px solid var(--brand);
+  border-right: 1px solid var(--ops-line);
+  border-bottom: 1px solid var(--ops-line);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 20px 24px;
+  background: #FFFFFF;
+}
+.vf-ops-canvas .commerce-order:hover {
+  background: #FAFCFF;
+}
+.vf-ops-canvas .commerce-order--en_preparacion,
+.vf-ops-canvas .commerce-order--en_camino { border-top-color: #D97706; }
+.vf-ops-canvas .commerce-order--listo { border-top-color: #0F766E; }
+.vf-ops-canvas .commerce-order--entregado { border-top-color: #0C0E14; }
+.vf-ops-canvas .commerce-order--cancelado,
+.vf-ops-canvas .commerce-order--devuelto { border-top-color: var(--error); }
+
+/* Tablas borde a borde estilo Stripe / Mercury */
+.vf-ops-canvas .commerce-table-scroll {
+  border: 0;
+  border-top: 1px solid var(--ops-line);
+  border-bottom: 1px solid var(--ops-line);
+  border-radius: 0;
+  margin-inline: -28px;
+}
+.vf-ops-canvas .commerce-table thead {
+  background: #FAFBFE;
+}
+.vf-ops-canvas .commerce-table thead th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748B;
+  font-weight: 700;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--ops-line);
+}
+.vf-ops-canvas .commerce-table thead th:first-child,
+.vf-ops-canvas .commerce-table tbody tr > :first-child {
+  padding-left: 28px;
+}
+.vf-ops-canvas .commerce-table thead th:last-child,
+.vf-ops-canvas .commerce-table tbody tr > :last-child {
+  padding-right: 28px;
+}
+.vf-ops-canvas .commerce-table td,
+.vf-ops-canvas .commerce-table tbody th {
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--ops-line-soft);
+}
+.vf-ops-canvas .commerce-table tbody tr:hover {
+  background: #F8FAFE;
+}
+
+/* Sub-navegación de Administración: pestañas planas con subrayado azul cobalto */
+.vf-ops-canvas .vf-admin-subnav {
+  margin: 0;
+  padding: 0 28px;
+  gap: 6px;
+  border: 0;
+  border-bottom: 1px solid var(--ops-line);
+  border-radius: 0;
+  box-shadow: none;
+  background: #FFFFFF;
+}
+.vf-ops-canvas .vf-admin-subnav-btn {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 12px 12px 11px;
+  margin-bottom: -1px;
+  color: #5B687C;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 44px;
+}
+.vf-ops-canvas .vf-admin-subnav-btn:hover {
+  background: transparent;
+  color: var(--navy-deep);
+}
+.vf-ops-canvas .vf-admin-subnav-btn[aria-current='page'] {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--brand);
+  color: var(--brand);
+  box-shadow: none;
+  font-weight: 700;
+}
+
+/* KPI strip sin tarjetas redondeadas: franja dividida por líneas 1px */
+.vf-ops-canvas .vf-admin-kpis {
+  gap: 0;
+  border: 1px solid var(--ops-line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #FAFBFE;
+}
+.vf-ops-canvas .vf-admin-kpi {
+  border: 0;
+  border-right: 1px solid var(--ops-line);
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 16px;
+  min-width: 112px;
+}
+.vf-ops-canvas .vf-admin-kpi:last-child {
+  border-right: 0;
+}
+
+/* Formularios inline sobrios y afilados */
+.vf-ops-canvas .vf-shift-form {
+  border-radius: 8px;
+  background: #F7F9FD;
+  border: 1px solid #D5E2F6;
+  padding: 16px 18px;
+}
+.vf-ops-canvas .vf-shift-pill {
+  border-radius: 6px;
+  background: #F5F8FD;
+  border: 1px solid #D5E2F6;
+}
+.vf-ops-canvas .vf-readonly-banner {
+  border-radius: 6px;
+  background: #F4F8FF;
+  border: 1px solid #CBDDFB;
+}
+.vf-ops-canvas .commerce-confirm {
+  border-radius: 6px;
+}
+.vf-ops-canvas .commerce-state {
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.vf-ops-canvas .vf-admin-search,
+.vf-ops-canvas input,
+.vf-ops-canvas select {
+  border-radius: 6px;
+}
+.vf-ops-canvas .button {
+  border-radius: 6px;
+}
+
+.vf-ops-canvas .commerce-pagination {
+  padding: 14px 28px 0;
+  margin-top: 0;
+}
+
+.vf-ops-backdrop {
+  display: none;
+}
+
+/* ── Reduced motion ── */
+@media (prefers-reduced-motion: reduce) {
+  .vf-ops-rail::before { opacity: 0.68; transform: none; }
+  .vf-ops-rail::after { opacity: 0.34; transform: none; }
+  .vf-ops-rail,
+  .vf-ops-rail-label { transition: none; }
+}
+
+/* ── Responsive tablet y móvil ── */
+@media (max-width: 1120px) {
+  .vf-ops-canvas .commerce-order-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .vf-ops-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vf-ops-kpi-cell {
+    border-bottom: 1px solid var(--ops-line);
+    padding: 13px 16px;
+  }
+  .vf-ops-kpi-cell:nth-child(2n) {
+    border-right: 0;
+  }
+  .vf-ops-main {
+    margin-left: 0;
+  }
+  .vf-ops-mobile-trigger {
+    display: grid;
+  }
+  .vf-ops-mobile-close {
+    display: grid;
+  }
+  .vf-ops-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    background: rgb(7 10 18 / 55%);
+    backdrop-filter: blur(2px);
+  }
+  .vf-ops-rail {
+    transform: translateX(-100%);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .vf-ops-rail.is-mobile-open {
+    width: var(--ops-rail-expanded);
+    transform: translateX(0);
+  }
+  .vf-ops-canvas .commerce-desk-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vf-ops-canvas .commerce-desk-grid > .commerce-panel:first-child {
+    border-right: 0;
+    border-bottom: 1px solid var(--ops-line);
+  }
+}
+
+@media (max-width: 680px) {
+  .vf-ops-topbar,
+  .vf-ops-canvas .commerce-desk-heading,
+  .vf-ops-canvas .commerce-panel,
+  .vf-ops-canvas .commerce-list-filters,
+  .vf-ops-canvas .vf-admin-subnav {
+    padding-inline: 16px;
+  }
+  .vf-ops-canvas .commerce-table-scroll {
+    margin-inline: -16px;
+  }
+  .vf-ops-canvas .commerce-table thead th:first-child,
+  .vf-ops-canvas .commerce-table tbody tr > :first-child {
+    padding-left: 16px;
+  }
+  .vf-ops-canvas .commerce-table thead th:last-child,
+  .vf-ops-canvas .commerce-table tbody tr > :last-child {
+    padding-right: 16px;
+  }
+  .vf-ops-canvas .commerce-order-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vf-ops-canvas > section > .commerce-message {
+    margin-inline: 16px;
+  }
+}

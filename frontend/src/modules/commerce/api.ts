@@ -2,7 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiRequest } from '../access/public'
 
 export interface Branch { id: number; nombre: string; ciudad: string | null; direccion: string | null }
-export interface Product { codigo: number; nombre: string; presentacion: string | null; precioCentavos: number; disponible: number }
+export interface Product {
+  codigo: number
+  nombre: string
+  presentacion: string | null
+  precioCentavos: number
+  precioOriginalCentavos?: number
+  descuentoPorcentaje?: number
+  disponible: number
+}
 export interface Zone { id: number; nombre: string; envioCentavos: number; plazo: string }
 export interface Line { codigo: number; cantidad: number }
 export interface DetailLine extends Line { nombre: string; precioCentavos: number }
@@ -82,11 +90,104 @@ export interface AssignedShift {
   horaFin: string
   fechaInicio: string
   fechaFin: string | null
+  estado?: 'vigente' | 'programado' | 'finalizado'
   vigente?: boolean
 }
 export interface BranchShiftsResponse {
   turnos: Shift[]
   asignaciones: AssignedShift[]
+}
+export interface AdminReferences {
+  categorias: Array<{ id: number; nombre: string }>
+  laboratorios: Array<{ id: number; nombre: string }>
+  cargos: Array<{ id: number; nombre: string; sueldoBaseCentavos: number }>
+  roles: Array<{ id: number; nombre: string; descripcion: string | null }>
+  ciudades: Array<{ id: number; nombre: string; departamento: string }>
+  empleados: Array<{ id: number; nombre: string; farmacia: number; cargoId: number | null; cargoNombre: string | null; sueldoBaseCargoCentavos: number }>
+}
+export interface AdminCustomer {
+  id: number
+  nombres: string
+  apellidos: string
+  telefono: string | null
+  direccion: string | null
+  correo: string | null
+  ventasCount?: number
+}
+export interface AdminDiscount {
+  id: number
+  codigoProducto: number
+  productoNombre: string
+  presentacion: string | null
+  precioVentaCentavos: number
+  descripcion: string
+  porcentaje: number
+  fechaInicio: string
+  fechaFin: string
+  estado: 'vigente' | 'programado' | 'vencido'
+}
+export interface AdminPayroll {
+  id: number
+  empleadoId: number
+  empleadoNombre: string
+  cargoNombre: string | null
+  farmacia: number
+  sueldoBaseCentavos: number
+  antiguedadCentavos: number
+  bonosCentavos: number
+  descuentosCentavos: number
+  totalCobrarCentavos: number
+  fechaElaboracion: string | null
+  fechaCobro: string | null
+}
+export interface AdminSystemUser {
+  id: number
+  nombreUsuario: string
+  empleadoId: number
+  empleadoNombre: string
+  rolId: number
+  rolNombre: string
+  estado: 'ACTIVO' | 'INACTIVO'
+}
+export interface AdminMedication {
+  laboratorioId: number | null
+  laboratorioNombre: string | null
+  fechaVencimiento: string | null
+  accionTerapeutica: string | null
+}
+export interface AdminProduct {
+  codigo: number
+  nombre: string
+  presentacion: string | null
+  descripcion: string | null
+  categoriaId: number | null
+  categoriaNombre: string | null
+  precioCompraCentavos: number | null
+  precioVentaCentavos: number
+  stock: number
+  medicamento: AdminMedication | null
+}
+export interface AdminEmployee {
+  id: number
+  nombreCompleto: string
+  cargoId: number | null
+  cargoNombre: string | null
+  farmacia: number
+  farmaciaNombre: string | null
+  direccion: string | null
+  telefono: string | null
+  fechaNacimiento: string | null
+  fechaIngreso: string | null
+  tituloProfesional: string | null
+}
+export interface AdminBranch {
+  id: number
+  nombre: string
+  ciudadId: number
+  ciudadNombre: string
+  departamento: string
+  direccion: string | null
+  telefono: string | null
 }
 export type StaffRole = 'supervisor' | 'jefe' | 'empleado'
 export const roles: Record<StaffRole, string> = { empleado: 'Empleado', jefe: 'Jefe de sucursal', supervisor: 'Supervisor departamental' }
@@ -149,8 +250,11 @@ export function apiMessage(error: unknown, conflict: string) {
   return messages[error.status] ?? 'No pudimos completar la operación. Vuelve a intentarlo.'
 }
 
-export function send<T>(path: string, body: unknown, method: 'POST' | 'PATCH' = 'POST') {
-  return apiRequest<T>(base + path, { method, body: JSON.stringify(body) })
+export function send<T>(path: string, body?: unknown, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'POST') {
+  return apiRequest<T>(base + path, {
+    method,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  })
 }
 
 async function readPublic<T>(path: string, signal: AbortSignal): Promise<T> {
