@@ -38,33 +38,31 @@ function optionalEmail(value: unknown) {
 }
 
 export async function adminReferences(db: PoolClient, branchId: number, supervisorSub: string | null) {
-  const [categorias, laboratorios, cargos, roles, ciudades, empleados] = await Promise.all([
-    db.query('SELECT id_categoria AS id, nombre FROM public.categoria ORDER BY nombre, id_categoria'),
-    db.query('SELECT id_laboratorio AS id, nombre FROM public.laboratorio ORDER BY nombre, id_laboratorio'),
-    db.query('SELECT id_cargo AS id, nombre, round(COALESCE(sueldo_base,0)*100)::bigint AS "sueldoBaseCentavos" FROM public.cargo ORDER BY nombre, id_cargo'),
-    db.query('SELECT id_rol AS id, nombre_rol AS nombre, descripcion FROM public.rol ORDER BY id_rol'),
-    supervisorSub
-      ? db.query(`SELECT c.id_ciudad AS id, c.nombre, d.nombre AS departamento
-          FROM public.ciudad c
-          JOIN public.ciudad_departamento cd ON cd.id_ciudad = c.id_ciudad
-          JOIN public.departamento d ON d.id_departamento = cd.id_departamento
-          JOIN public.supervisor_departamento sp ON sp.id_departamento = d.id_departamento
-          WHERE sp.subject = $1
-          ORDER BY c.nombre, c.id_ciudad`, [supervisorSub])
-      : db.query(`SELECT c.id_ciudad AS id, c.nombre, d.nombre AS departamento
-          FROM public.farmacia f
-          JOIN public.ciudad c ON c.id_ciudad = f.id_ciudad
-          LEFT JOIN public.ciudad_departamento cd ON cd.id_ciudad = c.id_ciudad
-          LEFT JOIN public.departamento d ON d.id_departamento = cd.id_departamento
-          WHERE f.id_farmacia = $1`, [branchId]),
-    db.query(`SELECT e.id_empleado AS id, e.nombre_completo AS nombre, e.id_farmacia AS farmacia,
-        e.id_cargo AS "cargoId", ca.nombre AS "cargoNombre",
-        round(COALESCE(ca.sueldo_base, 0) * 100)::bigint AS "sueldoBaseCargoCentavos"
-      FROM public.empleado e
-      LEFT JOIN public.cargo ca ON ca.id_cargo = e.id_cargo
-      WHERE e.id_farmacia = $1
-      ORDER BY e.nombre_completo, e.id_empleado`, [branchId]),
-  ])
+  const categorias = await db.query('SELECT id_categoria AS id, nombre FROM public.categoria ORDER BY nombre, id_categoria')
+  const laboratorios = await db.query('SELECT id_laboratorio AS id, nombre FROM public.laboratorio ORDER BY nombre, id_laboratorio')
+  const cargos = await db.query('SELECT id_cargo AS id, nombre, round(COALESCE(sueldo_base,0)*100)::bigint AS "sueldoBaseCentavos" FROM public.cargo ORDER BY nombre, id_cargo')
+  const roles = await db.query('SELECT id_rol AS id, nombre_rol AS nombre, descripcion FROM public.rol ORDER BY id_rol')
+  const ciudades = supervisorSub
+    ? await db.query(`SELECT c.id_ciudad AS id, c.nombre, d.nombre AS departamento
+        FROM public.ciudad c
+        JOIN public.ciudad_departamento cd ON cd.id_ciudad = c.id_ciudad
+        JOIN public.departamento d ON d.id_departamento = cd.id_departamento
+        JOIN public.supervisor_departamento sp ON sp.id_departamento = d.id_departamento
+        WHERE sp.subject = $1
+        ORDER BY c.nombre, c.id_ciudad`, [supervisorSub])
+    : await db.query(`SELECT c.id_ciudad AS id, c.nombre, d.nombre AS departamento
+        FROM public.farmacia f
+        JOIN public.ciudad c ON c.id_ciudad = f.id_ciudad
+        LEFT JOIN public.ciudad_departamento cd ON cd.id_ciudad = c.id_ciudad
+        LEFT JOIN public.departamento d ON d.id_departamento = cd.id_departamento
+        WHERE f.id_farmacia = $1`, [branchId])
+  const empleados = await db.query(`SELECT e.id_empleado AS id, e.nombre_completo AS nombre, e.id_farmacia AS farmacia,
+      e.id_cargo AS "cargoId", ca.nombre AS "cargoNombre",
+      round(COALESCE(ca.sueldo_base, 0) * 100)::bigint AS "sueldoBaseCargoCentavos"
+    FROM public.empleado e
+    LEFT JOIN public.cargo ca ON ca.id_cargo = e.id_cargo
+    WHERE e.id_farmacia = $1
+    ORDER BY e.nombre_completo, e.id_empleado`, [branchId])
   return {
     categorias: categorias.rows,
     laboratorios: laboratorios.rows,
@@ -78,19 +76,20 @@ export async function adminReferences(db: PoolClient, branchId: number, supervis
 /* ── 1. CLIENTES (public.cliente + public.cliente_sucursal) ── */
 
 export async function listCustomers(db: PoolClient, branchId: number, isSupervisor: boolean, query: string) {
-  const scope = isSupervisor
-    ? 'true'
-    : `(EXISTS (SELECT 1 FROM public.cliente_sucursal cs WHERE cs.id_cliente=c.id_cliente AND cs.id_farmacia=$1)
-       OR EXISTS (SELECT 1 FROM public.pedido p WHERE p.id_cliente=c.id_cliente AND p.id_farmacia=$1)
-       OR EXISTS (SELECT 1 FROM public.venta v JOIN public.empleado e ON e.id_empleado=v.id_empleado WHERE v.id_cliente=c.id_cliente AND e.id_farmacia=$1))`
+  const where = isSupervisor
+    ? `($1::text = '' OR position(lower($1::text) in lower(concat_ws(' ', c.id_cliente, c.nombres, c.apellidos, c.telefono, c.correo))) > 0)`
+    : `(EXISTS (SELECT 1 FROM public.cliente_sucursal cs WHERE cs.id_cliente=c.id_cliente AND cs.id_farmacia=$1::int)
+        OR EXISTS (SELECT 1 FROM public.pedido p WHERE p.id_cliente=c.id_cliente AND p.id_farmacia=$1::int)
+        OR EXISTS (SELECT 1 FROM public.venta v JOIN public.empleado e ON e.id_empleado=v.id_empleado WHERE v.id_cliente=c.id_cliente AND e.id_farmacia=$1::int))
+      AND ($2::text = '' OR position(lower($2::text) in lower(concat_ws(' ', c.id_cliente, c.nombres, c.apellidos, c.telefono, c.correo))) > 0)`
+  const params = isSupervisor ? [query] : [branchId, query]
   const { rows } = await db.query(`SELECT c.id_cliente AS id,
       COALESCE(c.nombres, '') AS nombres, COALESCE(c.apellidos, '') AS apellidos,
       c.telefono, c.direccion, c.correo,
       (SELECT count(*)::int FROM public.venta v WHERE v.id_cliente=c.id_cliente) AS "ventasCount"
     FROM public.cliente c
-    WHERE ${scope}
-      AND ($2='' OR position(lower($2) in lower(concat_ws(' ', c.id_cliente, c.nombres, c.apellidos, c.telefono, c.correo))) > 0)
-    ORDER BY c.id_cliente DESC LIMIT 120`, [branchId, query])
+    WHERE ${where}
+    ORDER BY c.id_cliente DESC LIMIT 120`, params)
   return rows
 }
 
@@ -200,7 +199,7 @@ export async function listDiscounts(db: PoolClient, query: string) {
       END AS estado
     FROM public.descuento d
     LEFT JOIN public.producto p ON p.codigo_producto = d.codigo_producto
-    WHERE ($1='' OR position(lower($1) in lower(concat_ws(' ', d.id_descuento, d.codigo_producto, p.nombre, d.descripcion))) > 0)
+    WHERE ($1::text='' OR position(lower($1::text) in lower(concat_ws(' ', d.id_descuento, d.codigo_producto, p.nombre, d.descripcion))) > 0)
     ORDER BY (d.fecha_inicio <= ${branchDate} AND d.fecha_fin >= ${branchDate}) DESC, d.fecha_inicio DESC, d.id_descuento DESC
     LIMIT 120`, [query])
   return rows.map(r => ({ ...r, precioVentaCentavos: Number(r.precioVentaCentavos), porcentaje: Number(r.porcentaje) }))
@@ -280,8 +279,8 @@ export async function listPayrolls(db: PoolClient, branchId: number, query: stri
     FROM public.salario s
     JOIN public.empleado e ON e.id_empleado = s.id_empleado
     LEFT JOIN public.cargo ca ON ca.id_cargo = e.id_cargo
-    WHERE e.id_farmacia = $1
-      AND ($2='' OR position(lower($2) in lower(concat_ws(' ', s.id_salario, e.nombre_completo, ca.nombre))) > 0)
+    WHERE e.id_farmacia = $1::int
+      AND ($2::text='' OR position(lower($2::text) in lower(concat_ws(' ', s.id_salario, e.nombre_completo, ca.nombre))) > 0)
     ORDER BY s.fecha_elaboracion DESC NULLS LAST, s.id_salario DESC
     LIMIT 120`, [branchId, query])
   return rows.map(r => ({
@@ -390,8 +389,8 @@ export async function listSystemUsers(db: PoolClient, branchId: number, query: s
     FROM public.usuario u
     JOIN public.empleado e ON e.id_empleado = u.id_empleado
     LEFT JOIN public.rol r ON r.id_rol = u.id_rol
-    WHERE e.id_farmacia = $1
-      AND ($2='' OR position(lower($2) in lower(concat_ws(' ', u.id_usuario, u.nombre_usuario, e.nombre_completo, r.nombre_rol))) > 0)
+    WHERE e.id_farmacia = $1::int
+      AND ($2::text='' OR position(lower($2::text) in lower(concat_ws(' ', u.id_usuario, u.nombre_usuario, e.nombre_completo, r.nombre_rol))) > 0)
     ORDER BY u.id_usuario DESC LIMIT 120`, [branchId, query])
   return rows
 }
@@ -476,10 +475,10 @@ export async function listAdminProducts(db: PoolClient, branchId: number, query:
       ) ELSE NULL END AS medicamento
     FROM public.producto p
     LEFT JOIN public.categoria cat ON cat.id_categoria = p.id_categoria
-    LEFT JOIN public.stock s ON s.codigo_producto = p.codigo_producto AND s.id_farmacia = $1
+    LEFT JOIN public.stock s ON s.codigo_producto = p.codigo_producto AND s.id_farmacia = $1::int
     LEFT JOIN public.medicamento m ON m.codigo_producto = p.codigo_producto
     LEFT JOIN public.laboratorio lab ON lab.id_laboratorio = m.id_laboratorio
-    WHERE ($2='' OR position(lower($2) in lower(concat_ws(' ', p.codigo_producto, p.nombre, p.presentacion, cat.nombre))) > 0)
+    WHERE ($2::text='' OR position(lower($2::text) in lower(concat_ws(' ', p.codigo_producto, p.nombre, p.presentacion, cat.nombre))) > 0)
     ORDER BY p.codigo_producto ASC LIMIT 120`, [branchId, query])
   return rows.map(r => ({
     ...r,
@@ -503,7 +502,7 @@ export async function updateProductRecord(db: PoolClient, codigo: number, branch
   const updated = await db.query(
     `UPDATE public.producto
      SET nombre=$2, presentacion=$3, id_categoria=$4, precio_venta=$5::numeric/100,
-       precio_compra=CASE WHEN $6::bigint IS NULL THEN precio_compra ELSE $6::numeric/100 END,
+       precio_compra=CASE WHEN $6::numeric IS NULL THEN precio_compra ELSE $6::numeric/100 END,
        descripcion=$7
      WHERE codigo_producto=$1`,
     [codigo, nombre, presentacion, categoriaId, precioVentaCentavos, precioCompraCentavos, descripcion],
@@ -552,8 +551,8 @@ export async function listEmployeesAdmin(db: PoolClient, branchId: number, query
     FROM public.empleado e
     LEFT JOIN public.cargo ca ON ca.id_cargo = e.id_cargo
     LEFT JOIN public.farmacia f ON f.id_farmacia = e.id_farmacia
-    WHERE e.id_farmacia = $1
-      AND ($2='' OR position(lower($2) in lower(concat_ws(' ', e.id_empleado, e.nombre_completo, ca.nombre, e.telefono))) > 0)
+    WHERE e.id_farmacia = $1::int
+      AND ($2::text='' OR position(lower($2::text) in lower(concat_ws(' ', e.id_empleado, e.nombre_completo, ca.nombre, e.telefono))) > 0)
     ORDER BY e.nombre_completo, e.id_empleado LIMIT 120`, [branchId, query])
   return rows
 }
