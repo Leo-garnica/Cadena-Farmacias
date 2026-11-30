@@ -1,14 +1,16 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common'
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { CommerceAccess, CommerceDatabase } from '../../staff/public.js'
 import { branchQueue, changeOrder, ownOrders, payOrder, type Action } from './orders.js'
 import { addCounterCustomer, addProduct, branchCustomers, categories } from './records.js'
 import { counterSale, history } from './sales.js'
-import { adjustStock, branches, catalog, deliveryZones, stockMovements } from './stock.js'
+import { adjustStock, branches, catalog, createStockShipment, deliveryZones, resolveStockShipment, stockMovements, stockShipments } from './stock.js'
 import { civilDate, expectedAmount, fingerprint, id, items, operationId, optionalText, request, signedQuantity, text } from './validation.js'
 
-const operators = ['jefe', 'empleado'] as const
+const operators = ['empleado'] as const
 const managers = ['jefe', 'supervisor'] as const
+const allStaff = ['empleado', 'jefe', 'supervisor'] as const
 const actions = ['tomar', 'liberar', 'preparar', 'despachar', 'entregar', 'cancelar', 'reasignar', 'devolver'] as const
+const shipmentStates = ['pendiente', 'recibido', 'rechazado'] as const
 
 @Injectable()
 export class CommerceService {
@@ -62,7 +64,7 @@ export class CommerceService {
     const branchId = id(branch)
     return this.database.transaction(async db => {
       const terminal = finalizados === '1'
-      await this.access.requireBranch(db, sub, branchId, terminal ? managers : [...operators, 'supervisor'])
+      await this.access.requireBranch(db, sub, branchId, terminal ? managers : allStaff)
       return branchQueue(db, sub, branchId, terminal, offset)
     })
   }
@@ -153,6 +155,44 @@ export class CommerceService {
     return this.database.transaction(async db => {
       await this.access.requireBranch(db, sub, data.farmacia, managers)
       return adjustStock(db, sub, { ...data, operacion: operationId(body.operacionId), solicitud: fingerprint(data) })
+    })
+  }
+
+  stockShipments(sub: string, branch: string, status?: string, offset?: string) {
+    const branchId = id(branch)
+    const state = status || null
+    if (state !== null && !shipmentStates.includes(state as typeof shipmentStates[number])) throw new BadRequestException()
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, managers)
+      return stockShipments(db, branchId, state, offset)
+    })
+  }
+
+  sendStockShipment(sub: string, input: unknown) {
+    const body = request(input)
+    const quantity = id(body.cantidad)
+    if (quantity > 100_000) throw new BadRequestException()
+    const data = { farmacia: id(body.farmacia), codigo: id(body.codigo), cantidad: quantity, motivo: text(body.motivo, 200) }
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, data.farmacia, ['supervisor'])
+      return createStockShipment(db, sub, { ...data, operacion: operationId(body.operacionId), solicitud: fingerprint(data) })
+    })
+  }
+
+  resolveStockShipment(sub: string, shipment: string, input: unknown) {
+    const shipmentId = id(shipment)
+    const body = request(input)
+    const estado = body.estado
+    if (estado !== 'recibido' && estado !== 'rechazado') throw new BadRequestException()
+    const observacion = optionalText(body.observacion, 200)
+    if (estado === 'rechazado' && (!observacion || observacion.length < 3)) throw new BadRequestException()
+    return this.database.transaction(async db => {
+      const target = (await db.query<{ id_farmacia: number }>(
+        'SELECT id_farmacia FROM public.envio_stock WHERE id_envio=$1', [shipmentId],
+      )).rows[0]
+      if (!target) throw new NotFoundException()
+      const member = await this.access.requireBranch(db, sub, target.id_farmacia, ['jefe'])
+      return resolveStockShipment(db, sub, member.empleadoId, shipmentId, estado, observacion)
     })
   }
 }

@@ -383,8 +383,10 @@ GRANT SELECT ON
 TO vf_gestion;
 GRANT SELECT(id_usuario, id_rol, id_empleado, nombre_usuario, estado) ON public.usuario TO vf_gestion;
 GRANT SELECT, INSERT, UPDATE ON public.cliente, public.empleado, public.producto TO vf_gestion;
+GRANT SELECT, UPDATE ON public.farmacia, public.categoria TO vf_gestion;
 GRANT SELECT, INSERT(id_farmacia, codigo_producto, cantidad), UPDATE(cantidad) ON public.stock TO vf_gestion;
-GRANT SELECT, INSERT ON public.venta, public.detalle_venta TO vf_gestion;
+GRANT SELECT, INSERT, UPDATE ON public.venta TO vf_gestion;
+GRANT SELECT, INSERT ON public.detalle_venta TO vf_gestion;
 
 -- Permisos sobre las 17 tablas de comercio (bypass RLS mediante política explícita al rol vf_gestion)
 GRANT SELECT ON

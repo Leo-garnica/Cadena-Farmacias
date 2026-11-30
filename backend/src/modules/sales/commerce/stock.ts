@@ -115,9 +115,99 @@ export async function lockInventory(db: PoolClient, farmacia: number, items: Ite
 }
 
 export async function stockMovements(db: PoolClient, farmacia: number, first?: string) {
-  return (await db.query(`SELECT id_movimiento AS id, id_farmacia AS farmacia, codigo_producto AS codigo,
-    cantidad, motivo, fecha, actor FROM public.movimiento_stock
-    WHERE id_farmacia=$1 ORDER BY fecha DESC, id_movimiento DESC LIMIT $2 OFFSET $3`, [farmacia, pageSize, offset(first)])).rows
+  return (await db.query(`SELECT m.id_movimiento AS id, m.id_farmacia AS farmacia, m.codigo_producto AS codigo,
+    COALESCE(p.nombre, 'Producto ' || m.codigo_producto) AS "productoNombre",
+    m.cantidad, m.motivo, m.fecha, m.actor
+    FROM public.movimiento_stock m
+    LEFT JOIN public.producto p ON p.codigo_producto=m.codigo_producto
+    WHERE m.id_farmacia=$1 ORDER BY m.fecha DESC, m.id_movimiento DESC LIMIT $2 OFFSET $3`, [farmacia, pageSize, offset(first)])).rows
+}
+
+const shipmentProjection = `e.id_envio AS id, e.id_farmacia AS farmacia, e.codigo_producto AS codigo,
+  COALESCE(p.nombre, 'Producto ' || e.codigo_producto) AS "productoNombre", p.presentacion,
+  e.cantidad, e.motivo, e.estado, e.fecha_envio AS "fechaEnvio",
+  e.enviado_por AS "enviadoPor", sender.nombre AS "enviadoPorNombre",
+  e.resuelto_por AS "resueltoPor", resolver.nombre AS "resueltoPorNombre",
+  e.fecha_resolucion AS "fechaResolucion", e.observacion`
+
+const shipmentJoins = `FROM public.envio_stock e
+  LEFT JOIN public.producto p ON p.codigo_producto=e.codigo_producto
+  LEFT JOIN public.identidad_comercio sender ON sender.subject=e.enviado_por
+  LEFT JOIN public.identidad_comercio resolver ON resolver.subject=e.resuelto_por`
+
+export async function stockShipments(db: PoolClient, farmacia: number, estado: string | null, first?: string) {
+  return (await db.query(`SELECT ${shipmentProjection} ${shipmentJoins}
+    WHERE e.id_farmacia=$1 AND ($2::text IS NULL OR e.estado=$2)
+    ORDER BY (e.estado = 'pendiente') DESC, e.fecha_envio DESC, e.id_envio DESC
+    LIMIT $3 OFFSET $4`, [farmacia, estado, pageSize, offset(first)])).rows
+}
+
+export async function stockShipmentById(db: PoolClient, id: number) {
+  const { rows } = await db.query(`SELECT ${shipmentProjection} ${shipmentJoins} WHERE e.id_envio=$1`, [id])
+  if (!rows.length) throw new NotFoundException()
+  return rows[0]
+}
+
+interface ShipmentInput { operacion: string; farmacia: number; codigo: number; cantidad: number; motivo: string; solicitud: string }
+
+export async function createStockShipment(db: PoolClient, sub: string, data: ShipmentInput) {
+  const { operacion, farmacia, codigo, cantidad, motivo, solicitud } = data
+  await lockOperation(db, operacion)
+  const previous = (await db.query<{ id_envio: number; enviado_por: string; solicitud: string }>(
+    'SELECT id_envio, enviado_por, solicitud FROM public.envio_stock WHERE operacion=$1', [operacion],
+  )).rows[0]
+  if (previous) {
+    if (previous.enviado_por !== sub || previous.solicitud !== solicitud) throw new ConflictException()
+    return stockShipmentById(db, previous.id_envio)
+  }
+  if (!(await db.query('SELECT FROM public.producto WHERE codigo_producto=$1 FOR SHARE', [codigo])).rowCount) {
+    throw new NotFoundException()
+  }
+  const { rows } = await db.query<{ id_envio: number }>(`INSERT INTO public.envio_stock
+    (operacion, solicitud, id_farmacia, codigo_producto, cantidad, motivo, estado, enviado_por)
+    VALUES ($1,$2,$3,$4,$5,$6,'pendiente',$7) RETURNING id_envio`,
+  [operacion, solicitud, farmacia, codigo, cantidad, motivo, sub])
+  return stockShipmentById(db, rows[0].id_envio)
+}
+
+export async function resolveStockShipment(
+  db: PoolClient,
+  sub: string,
+  empleadoId: number | null,
+  shipmentId: number,
+  estado: 'recibido' | 'rechazado',
+  observacion: string | null,
+) {
+  const { rows } = await db.query<{
+    id_envio: number; id_farmacia: number; codigo_producto: number; cantidad: number; motivo: string; estado: string
+  }>(`SELECT id_envio, id_farmacia, codigo_producto, cantidad, motivo, estado
+    FROM public.envio_stock WHERE id_envio=$1 FOR UPDATE`, [shipmentId])
+  const shipment = rows[0]
+  if (!shipment) throw new NotFoundException()
+  if (shipment.estado !== 'pendiente') throw new ConflictException()
+  if (estado === 'recibido') {
+    if (!(await db.query('SELECT FROM public.producto WHERE codigo_producto=$1 FOR SHARE', [shipment.codigo_producto])).rowCount) {
+      throw new NotFoundException()
+    }
+    await setAuditActorIfAvailable(db, empleadoId)
+    await db.query(`INSERT INTO public.stock(id_farmacia,codigo_producto,cantidad) VALUES ($1,$2,0)
+      ON CONFLICT (id_farmacia,codigo_producto) DO NOTHING`, [shipment.id_farmacia, shipment.codigo_producto])
+    const current = (await db.query<{ cantidad: number | null }>(
+      'SELECT cantidad FROM public.stock WHERE id_farmacia=$1 AND codigo_producto=$2 FOR UPDATE',
+      [shipment.id_farmacia, shipment.codigo_producto],
+    )).rows[0]
+    const balance = (current?.cantidad ?? 0) + shipment.cantidad
+    if (balance > 2_147_483_647) throw new ConflictException()
+    await db.query('UPDATE public.stock SET cantidad=$3 WHERE id_farmacia=$1 AND codigo_producto=$2',
+      [shipment.id_farmacia, shipment.codigo_producto, balance])
+    const movementNote = `Recepción envío #${shipment.id_envio}: ${shipment.motivo}`.slice(0, 200)
+    await db.query(`INSERT INTO public.movimiento_stock(id_farmacia,codigo_producto,cantidad,motivo,actor)
+      VALUES ($1,$2,$3,$4,$5)`, [shipment.id_farmacia, shipment.codigo_producto, shipment.cantidad, movementNote, sub])
+  }
+  await db.query(`UPDATE public.envio_stock
+    SET estado=$2, resuelto_por=$3, fecha_resolucion=clock_timestamp(), observacion=$4
+    WHERE id_envio=$1`, [shipmentId, estado, sub, observacion])
+  return stockShipmentById(db, shipmentId)
 }
 
 interface Adjustment { operacion: string; farmacia: number; codigo: number; cantidad: number; motivo: string; solicitud: string }

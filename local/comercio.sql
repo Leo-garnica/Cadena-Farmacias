@@ -166,6 +166,32 @@ CREATE TABLE IF NOT EXISTS public.alta_producto_comercio (
   CONSTRAINT fk_alta_producto_farmacia FOREIGN KEY (id_farmacia) REFERENCES public.farmacia(id_farmacia)
 );
 
+CREATE TABLE IF NOT EXISTS public.envio_stock (
+  id_envio integer GENERATED ALWAYS AS IDENTITY NOT NULL,
+  operacion uuid NOT NULL UNIQUE,
+  solicitud character varying(500) NOT NULL,
+  id_farmacia integer NOT NULL,
+  codigo_producto integer NOT NULL,
+  cantidad integer NOT NULL,
+  motivo character varying(200) NOT NULL,
+  estado character varying(20) NOT NULL DEFAULT 'pendiente',
+  enviado_por uuid NOT NULL,
+  fecha_envio timestamp with time zone NOT NULL DEFAULT clock_timestamp(),
+  resuelto_por uuid,
+  fecha_resolucion timestamp with time zone,
+  observacion character varying(200),
+  CONSTRAINT envio_stock_pkey PRIMARY KEY (id_envio),
+  CONSTRAINT chk_envio_stock_cantidad CHECK (cantidad > 0),
+  CONSTRAINT chk_envio_stock_estado CHECK (estado IN ('pendiente', 'recibido', 'rechazado')),
+  CONSTRAINT fk_envio_stock_farmacia FOREIGN KEY (id_farmacia) REFERENCES public.farmacia(id_farmacia),
+  CONSTRAINT fk_envio_stock_producto FOREIGN KEY (codigo_producto) REFERENCES public.producto(codigo_producto),
+  CONSTRAINT fk_envio_stock_enviado_por FOREIGN KEY (enviado_por) REFERENCES public.identidad_comercio(subject),
+  CONSTRAINT fk_envio_stock_resuelto_por FOREIGN KEY (resuelto_por) REFERENCES public.identidad_comercio(subject)
+);
+
+CREATE INDEX IF NOT EXISTS idx_envio_stock_farmacia_estado
+  ON public.envio_stock (id_farmacia, estado, fecha_envio DESC);
+
 GRANT SELECT ON public.zona_envio TO vf_gestion;
 GRANT SELECT, INSERT, UPDATE ON public.pedido TO vf_gestion;
 GRANT SELECT, INSERT ON
@@ -177,7 +203,19 @@ GRANT SELECT, INSERT ON
 TO vf_gestion;
 GRANT UPDATE(revertida) ON public.venta_comercio TO vf_gestion;
 GRANT SELECT, INSERT ON public.cliente_sucursal, public.alta_producto_comercio TO vf_gestion;
+GRANT SELECT, INSERT, UPDATE(estado, resuelto_por, fecha_resolucion, observacion) ON public.envio_stock TO vf_gestion;
+GRANT SELECT, INSERT, UPDATE ON public.turno, public.asignacion_turno TO vf_gestion;
 GRANT INSERT (id_farmacia, codigo_producto, cantidad) ON public.stock TO vf_gestion;
+
+INSERT INTO public.turno (id_turno, nombre, hora_inicio, hora_fin)
+SELECT v.id_turno, v.nombre, v.hora_inicio::time, v.hora_fin::time
+FROM (VALUES
+  (1, 'Turno Mañana', '07:00:00', '15:00:00'),
+  (2, 'Turno Tarde',  '15:00:00', '23:00:00'),
+  (3, 'Turno Noche',  '23:00:00', '07:00:00')
+) AS v(id_turno, nombre, hora_inicio, hora_fin)
+WHERE NOT EXISTS (SELECT 1 FROM public.turno)
+ON CONFLICT (id_turno) DO NOTHING;
 
 -- Fichas ficticias útiles para comprobar la cola y los límites de stock en la sucursal Norte.
 INSERT INTO public.stock (id_farmacia, codigo_producto, cantidad)

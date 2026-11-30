@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import type { PoolClient } from 'pg'
 import { CommerceAccess, type CommerceRole, type StaffRole } from './commerce-access.js'
 import { CommerceDatabase } from './commerce-database.js'
@@ -132,13 +132,117 @@ export class CommerceStaff {
     return this.database.transaction(async db => {
       const actor = await this.access.requireBranch(db, subject, branch, ['supervisor', 'jefe'])
       const { rows } = await db.query(`SELECT s.subject AS sub, i.nombre, i.correo,
-        s.rol, s.id_farmacia AS sucursal, s.activo,
-        (s.activo AND s.rol = $3) AS "sePuedeDesactivar"
+        s.rol, s.id_farmacia AS sucursal, s.id_empleado AS "empleadoId", s.activo,
+        (s.activo AND s.rol = $3) AS "sePuedeDesactivar",
+        (SELECT jsonb_build_object(
+            'id', t.id_turno,
+            'nombre', COALESCE(t.nombre, 'Turno ' || t.id_turno),
+            'horaInicio', to_char(t.hora_inicio, 'HH24:MI'),
+            'horaFin', to_char(t.hora_fin, 'HH24:MI'),
+            'fechaInicio', to_char(at.fecha_inicio, 'YYYY-MM-DD'),
+            'fechaFin', to_char(at.fecha_fin, 'YYYY-MM-DD')
+          )
+          FROM public.asignacion_turno at
+          JOIN public.turno t ON t.id_turno = at.id_turno
+          WHERE at.id_empleado = s.id_empleado
+            AND (at.fecha_fin IS NULL OR at.fecha_fin >= (CURRENT_TIMESTAMP AT TIME ZONE 'America/La_Paz')::date)
+          ORDER BY (at.fecha_inicio <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/La_Paz')::date) DESC,
+            at.fecha_inicio DESC, at.id_asignacion_turno DESC
+          LIMIT 1) AS turno
         FROM public.personal_sucursal s JOIN public.identidad_comercio i ON i.subject = s.subject
         WHERE s.id_farmacia = $1 AND s.rol = ANY($2::text[])
         ORDER BY i.nombre, s.subject LIMIT 150`,
       [branch, actor.rol === 'supervisor' ? ['jefe', 'empleado'] : ['empleado'], actor.rol === 'supervisor' ? 'jefe' : 'empleado'])
       return { personal: rows }
+    })
+  }
+
+  branchShifts(subject: string, branch: number) {
+    return this.database.transaction(async db => {
+      const actor = await this.access.requireBranch(db, subject, branch, ['supervisor', 'jefe'])
+      const turnos = (await db.query(`SELECT id_turno AS id,
+        COALESCE(nombre, 'Turno ' || id_turno) AS nombre,
+        to_char(hora_inicio, 'HH24:MI') AS "horaInicio",
+        to_char(hora_fin, 'HH24:MI') AS "horaFin"
+        FROM public.turno ORDER BY hora_inicio NULLS LAST, id_turno`)).rows
+      const asignaciones = (await db.query(`SELECT at.id_asignacion_turno AS id,
+        s.subject AS "empleadoSub", i.nombre AS "empleadoNombre", s.rol AS "empleadoRol",
+        t.id_turno AS "turnoId", COALESCE(t.nombre, 'Turno ' || t.id_turno) AS "turnoNombre",
+        to_char(t.hora_inicio, 'HH24:MI') AS "horaInicio",
+        to_char(t.hora_fin, 'HH24:MI') AS "horaFin",
+        to_char(at.fecha_inicio, 'YYYY-MM-DD') AS "fechaInicio",
+        to_char(at.fecha_fin, 'YYYY-MM-DD') AS "fechaFin",
+        (at.fecha_inicio <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/La_Paz')::date
+          AND (at.fecha_fin IS NULL OR at.fecha_fin >= (CURRENT_TIMESTAMP AT TIME ZONE 'America/La_Paz')::date)) AS vigente
+        FROM public.asignacion_turno at
+        JOIN public.personal_sucursal s ON s.id_empleado = at.id_empleado
+        JOIN public.identidad_comercio i ON i.subject = s.subject
+        JOIN public.turno t ON t.id_turno = at.id_turno
+        WHERE s.id_farmacia = $1 AND s.rol = ANY($2::text[])
+        ORDER BY vigente DESC, at.fecha_inicio DESC, i.nombre
+        LIMIT 150`, [branch, actor.rol === 'supervisor' ? ['jefe', 'empleado'] : ['empleado']])).rows
+      return { turnos, asignaciones }
+    })
+  }
+
+  assignShift(subject: string, branch: number, empleadoSub: string, turnoId: number, fechaInicio: string, fechaFin: string | null) {
+    if (fechaFin && fechaFin < fechaInicio) throw new BadRequestException()
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, subject, branch, ['jefe'])
+      const target = (await db.query<{ id_empleado: number; nombre: string; rol: StaffRole }>(
+        `SELECT s.id_empleado, i.nombre, s.rol
+         FROM public.personal_sucursal s JOIN public.identidad_comercio i ON i.subject = s.subject
+         WHERE s.subject = $1 AND s.id_farmacia = $2 AND s.rol = 'empleado' AND s.activo
+         FOR SHARE OF s`, [empleadoSub, branch],
+      )).rows[0]
+      if (!target) throw new NotFoundException()
+      const shift = (await db.query<{ id: number; nombre: string; horaInicio: string; horaFin: string }>(
+        `SELECT id_turno AS id, COALESCE(nombre, 'Turno ' || id_turno) AS nombre,
+          to_char(hora_inicio, 'HH24:MI') AS "horaInicio", to_char(hora_fin, 'HH24:MI') AS "horaFin"
+         FROM public.turno WHERE id_turno = $1`, [turnoId],
+      )).rows[0]
+      if (!shift) throw new NotFoundException()
+
+      // Cerrar cualquier turno anterior abierto que se solape con la nueva fecha de inicio
+      await db.query(
+        `UPDATE public.asignacion_turno
+         SET fecha_fin = ($2::date - 1)
+         WHERE id_empleado = $1 AND fecha_inicio < $2::date AND (fecha_fin IS NULL OR fecha_fin >= $2::date)`,
+        [target.id_empleado, fechaInicio],
+      )
+      const existingSameDay = (await db.query<{ id_asignacion_turno: number }>(
+        `SELECT id_asignacion_turno FROM public.asignacion_turno
+         WHERE id_empleado = $1 AND fecha_inicio = $2::date
+         ORDER BY id_asignacion_turno DESC LIMIT 1 FOR UPDATE`, [target.id_empleado, fechaInicio],
+      )).rows[0]
+
+      let id: number
+      if (existingSameDay) {
+        id = existingSameDay.id_asignacion_turno
+        await db.query(
+          'UPDATE public.asignacion_turno SET id_turno = $2, fecha_fin = $3::date WHERE id_asignacion_turno = $1',
+          [id, turnoId, fechaFin],
+        )
+      } else {
+        id = (await db.query<{ id: number }>(
+          `INSERT INTO public.asignacion_turno (id_asignacion_turno, id_empleado, id_turno, fecha_inicio, fecha_fin)
+           VALUES (nextval('public.comercio_identificador_seq'), $1, $2, $3::date, $4::date)
+           RETURNING id_asignacion_turno AS id`,
+          [target.id_empleado, turnoId, fechaInicio, fechaFin],
+        )).rows[0].id
+      }
+      return {
+        id,
+        empleadoSub,
+        empleadoNombre: target.nombre,
+        empleadoRol: target.rol,
+        turnoId: shift.id,
+        turnoNombre: shift.nombre,
+        horaInicio: shift.horaInicio,
+        horaFin: shift.horaFin,
+        fechaInicio,
+        fechaFin,
+      }
     })
   }
 

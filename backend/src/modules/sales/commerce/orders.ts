@@ -152,7 +152,7 @@ export async function changeOrder(db: PoolClient, access: CommerceAccess, sub: s
     throw error
   })
   const manager = member?.rol === 'supervisor' || member?.rol === 'jefe'
-  const operator = member?.rol === 'empleado' || member?.rol === 'jefe'
+  const operator = member?.rol === 'empleado'
   const assigned = order.asignado === sub && operator
   const state = order.estado
   let next: Status = state
@@ -184,7 +184,7 @@ export async function changeOrder(db: PoolClient, access: CommerceAccess, sub: s
     case 'reasignar':
       if (!manager || !empleadoSub || !motivo) throw new ForbiddenException()
       if (!['en_preparacion', 'listo', 'en_camino'].includes(state)) throw new ConflictException()
-      await access.requireBranch(db, empleadoSub, order.farmacia, ['empleado', 'jefe'])
+      await access.requireBranch(db, empleadoSub, order.farmacia, ['empleado'])
       assignee = empleadoSub
       break
     case 'preparar':

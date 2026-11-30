@@ -9,7 +9,7 @@ type Client = { id: number; nombre: string }
 type BasketLine = Product & { cantidad: number }
 interface Checkout { farmacia: number; items: Line[]; totalEsperadoCentavos: number; cliente?: number }
 
-export function CashDesk({ branch, userId }: { branch: number; userId: string }) {
+export function CashDesk({ branch, branchName, userId }: { branch: number; branchName?: string; userId: string }) {
   const [productSearch, setProductSearch] = useState('')
   const [clientSearch, setClientSearch] = useState('')
   const [offset, setOffset] = useState(0)
@@ -142,6 +142,6 @@ export function CashDesk({ branch, userId }: { branch: number; userId: string })
         </form>
       </div>
     </div>
-    {sale && receipt && <Receipt sale={sale} close={() => setReceipt(false)} />}
+    {sale && receipt && <Receipt sale={sale} branchName={branchName} close={() => setReceipt(false)} />}
   </section>
 }

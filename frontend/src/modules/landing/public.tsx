@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { ArrowDown, ArrowRight, ArrowUp, Boxes, CalendarDays, MapPin, PackageSearch, ShoppingBag, Truck } from 'lucide-react'
 import { WaveBackdrop } from '../../shared/ui/WaveBackdrop'
 import { smoothScrollToElement, smoothScrollToTop } from '../../shared/lib/smooth-scroll'
@@ -20,10 +20,13 @@ const shopTopics = [
 export function LandingPage({ brand, loginPath, commerce = false }: { brand: ReactNode; loginPath: string; commerce?: boolean }) {
   useEffect(() => { document.title = 'VitaFarma · Mostrador' }, [])
   const guideHeading = useRef<HTMLHeadingElement>(null)
+  const location = useLocation()
+  const authNotice = (location.state as { authNotice?: string } | null)?.authNotice
   const staffLogin = loginPath + '?siguiente=%2Foperaciones'
 
   return <div className="mostrador" id="inicio">
     <a className="skip-link" href="#presentacion">Saltar al contenido</a>
+    {authNotice && <div className="mostrador-notice" role="status">{authNotice}</div>}
     <header className="mostrador-header">
       <div className="mostrador-frame mostrador-masthead">
         {brand}

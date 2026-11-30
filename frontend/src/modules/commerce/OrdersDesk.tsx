@@ -11,10 +11,10 @@ function WorkOrder({ order, userId, staffRole, refresh }: { order: Order; userId
   const [dialog, setDialog] = useState<PendingAction | null>(null)
   const mine = order.asignado === userId
   const manage = staffRole !== 'empleado'
-  const mayWork = staffRole !== 'supervisor'
+  const mayWork = staffRole === 'empleado'
   const inProgress = order.estado !== 'entregado' && order.estado !== 'devuelto'
   const team = useResource<{ personal: StaffMember[] }>(dialog === 'reasignar' ? '/accesos/personal' + query({ sucursal: order.farmacia }) : null, { scope: userId })
-  const operators = team.data?.personal.filter(person => person.activo && person.rol !== 'supervisor' && person.sub !== order.asignado) ?? []
+  const operators = team.data?.personal.filter(person => person.activo && person.rol === 'empleado' && person.sub !== order.asignado) ?? []
 
   function apply(name: OrderAction, fields: Record<string, string> = {}) {
     void action.run(async () => {
@@ -92,7 +92,12 @@ export function OrdersDesk({ branch, userId, staffRole }: { branch: number; user
   const feedLength = feed?.length ?? 0
   return <section aria-label="Bandeja de pedidos">
     <header className="commerce-desk-heading">
-      <div><h2>Pedidos de la sucursal</h2><p>Revisa los pedidos más antiguos y toma el que vas a preparar.</p></div>
+      <div>
+        <h2>Pedidos de la sucursal</h2>
+        <p>{staffRole === 'empleado'
+          ? 'Revisa los pedidos más antiguos y toma el que vas a preparar.'
+          : 'Supervisa la cola activa, reasigna pedidos a empleados y gestiona cancelaciones o devoluciones.'}</p>
+      </div>
       <Button variant="secondary" onClick={orders.refresh}>Actualizar</Button>
     </header>
     {newest > 0 && <Message><span className="commerce-inbox"><Inbox size={18} aria-hidden />
@@ -105,7 +110,7 @@ export function OrdersDesk({ branch, userId, staffRole }: { branch: number; user
     </span></Message>}
     <div className="commerce-inline commerce-list-filters">
       <label>Buscar número de pedido<input type="search" value={search} onChange={event => setSearch(event.target.value.trim())} /></label>
-      {staffRole !== 'supervisor' && <label className="commerce-check"><input type="checkbox" checked={ownOnly} onChange={event => setOwnOnly(event.target.checked)} /> Solo a mi cargo</label>}
+      {staffRole === 'empleado' && <label className="commerce-check"><input type="checkbox" checked={ownOnly} onChange={event => setOwnOnly(event.target.checked)} /> Solo a mi cargo</label>}
       {staffRole !== 'empleado' && <label className="commerce-check">
         <input type="checkbox" checked={outgoing} onChange={event => { setOutgoing(event.target.checked); setOwnOnly(false); setOffset(0) }} /> Salidas y devoluciones
       </label>}

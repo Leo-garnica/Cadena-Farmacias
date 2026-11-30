@@ -151,6 +151,8 @@ export function StorePage() {
 
   if (userId && identity.data?.tipo === 'cliente' && draft.owner === null && draft.items.length) {
     setDraft({ ...draft, owner: userId })
+  } else if (!userId && draft.owner !== null) {
+    setDraft({ branch: draft.branch, items: [], owner: null })
   }
 
   useEffect(() => { document.title = 'VitaFarma · Farmacia en línea' }, [])
@@ -237,6 +239,7 @@ export function StorePage() {
 
   return <Dialog.Root open={cartOpen} onOpenChange={showCart}><div className="vf-store">
     <a className="skip-link" href="#store-products">Saltar al catálogo</a>
+    {auth.notice && <div className="vf-wrap" style={{ paddingTop: 12 }}><Message>{auth.notice}</Message></div>}
     <header className="vf-mast">
       <div className="vf-wrap vf-mast-row">
         <Link to="/" className="vf-brand" aria-label="VitaFarma, inicio"><span aria-hidden="true">✚</span>VitaFarma</Link>

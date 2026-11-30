@@ -40,3 +40,17 @@ export function resolution(input: unknown) {
   if (input !== 'aprobada' && input !== 'rechazada') throw new BadRequestException()
   return input
 }
+
+export function isoDate(input: unknown) {
+  if (typeof input !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(input) || input.startsWith('0000')) {
+    throw new BadRequestException()
+  }
+  const date = new Date(input + 'T00:00:00Z')
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== input) throw new BadRequestException()
+  return input
+}
+
+export function optionalIsoDate(input: unknown) {
+  if (input === undefined || input === null || input === '') return null
+  return isoDate(input)
+}

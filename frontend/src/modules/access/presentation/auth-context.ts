@@ -10,6 +10,7 @@ export interface AuthState {
 export const AuthContext = createContext<{
   state: AuthState
   notice: string | null
+  signedOut: boolean
   configured: boolean
   refresh(): Promise<void>
   signIn(email: string, password: string): Promise<void>

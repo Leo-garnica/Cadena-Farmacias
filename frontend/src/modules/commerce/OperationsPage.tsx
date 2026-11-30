@@ -16,7 +16,7 @@ const sections = [
   { id: 'caja', label: 'Caja presencial', Icon: ReceiptText },
   { id: 'historial', label: 'Historial de ventas', Icon: BarChart3 },
   { id: 'stock', label: 'Stock y catálogo', Icon: Boxes },
-  { id: 'personal', label: 'Personal y accesos', Icon: UsersRound },
+  { id: 'personal', label: 'Personal y horarios', Icon: UsersRound },
 ] as const
 type Section = typeof sections[number]['id']
 
@@ -29,8 +29,12 @@ function Workspace({ branches, userId }: { branches: StaffBranch[]; userId: stri
     [branches],
   )
   if (!branch) return <Message>Tu cuenta todavía no tiene sucursales asignadas. Solicita acceso para empezar.</Message>
-  const allowed = sections.filter(item => item.id === 'pedidos' || (item.id === 'caja' && branch.rol !== 'supervisor')
-    || (item.id === 'historial' && branch.rol === 'supervisor') || (item.id !== 'caja' && item.id !== 'historial' && branch.rol !== 'empleado'))
+  const allowed = sections.filter(item => {
+    if (item.id === 'pedidos') return true
+    if (item.id === 'caja') return branch.rol === 'empleado'
+    if (item.id === 'historial') return branch.rol === 'supervisor'
+    return branch.rol === 'jefe' || branch.rol === 'supervisor'
+  })
   const current = allowed.some(item => item.id === section) ? section : 'pedidos'
   return <>
     <Heading title="Operaciones de sucursal" detail={`${branch.nombre} · ${branch.departamento}`}>
@@ -46,7 +50,7 @@ function Workspace({ branches, userId }: { branches: StaffBranch[]; userId: stri
     </nav>
     <Suspense fallback={<Message>Cargando sección…</Message>}>
       {current === 'pedidos' && <OrdersDesk key={branch.id} branch={branch.id} userId={userId} staffRole={branch.rol} />}
-      {current === 'caja' && <CashDesk key={branch.id} branch={branch.id} userId={userId} />}
+      {current === 'caja' && <CashDesk key={branch.id} branch={branch.id} branchName={branch.nombre} userId={userId} />}
       {current === 'historial' && <HistoryDesk branches={supervisedBranches} userId={userId} />}
       {current === 'stock' && <StockDesk key={branch.id} branch={branch} userId={userId} />}
       {current === 'personal' && <AccessDesk key={branch.id} branch={branch} userId={userId} />}
