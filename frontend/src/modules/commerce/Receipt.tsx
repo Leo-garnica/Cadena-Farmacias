@@ -81,6 +81,11 @@ export function Receipt({
               <dt>Cliente</dt>
               <dd>
                 <strong>{sale.clienteNombre || 'Consumidor final'}</strong>
+                {(sale.clienteCi || sale.clienteNit) && (
+                  <span className="vf-receipt-submeta numeric">
+                    {[sale.clienteCi ? `CI: ${sale.clienteCi}` : null, sale.clienteNit ? `NIT: ${sale.clienteNit}` : null].filter(Boolean).join(' · ')}
+                  </span>
+                )}
                 {sale.empleadoNombre && <span className="vf-receipt-submeta">Atendido por: {sale.empleadoNombre}</span>}
               </dd>
             </div>

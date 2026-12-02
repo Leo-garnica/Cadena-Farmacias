@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Check, Clock3, FileText, MapPin, PackageCheck, ReceiptText, RotateCcw, ShoppingBag, Truck, XCircle } from 'lucide-react'
+import { Check, Clock3, FileText, IdCard, MapPin, PackageCheck, Pencil, ReceiptText, RotateCcw, ShoppingBag, Truck, XCircle } from 'lucide-react'
 import { useAuth } from '../access/public'
 import { Button } from '../../shared/ui/Button'
 import {
   customerLoginPath, dateLabel, money, query, send, storePath, useAction, useResource,
-  type Branch, type Identity, type Order, type OrderStatus, type Sale,
+  type Branch, type CustomerProfile, type Identity, type Order, type OrderStatus, type Sale,
 } from './api'
 import { Back, CommerceFrame, Heading, Message, SignOut } from './shared'
 import { Receipt } from './Receipt'
@@ -198,6 +198,85 @@ function CustomerOrder({
   )
 }
 
+function CustomerProfileCard({ userId }: { userId: string }) {
+  const profile = useResource<CustomerProfile>('/cliente/perfil', { scope: userId })
+  const saveAction = useAction()
+  const [editing, setEditing] = useState(false)
+  const [savedNotice, setSavedNotice] = useState('')
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const v = new FormData(event.currentTarget)
+    void saveAction.run(async () => {
+      await send('/cliente/perfil', {
+        nombres: String(v.get('nombres') ?? '').trim(),
+        apellidos: String(v.get('apellidos') ?? '').trim() || null,
+        ci: String(v.get('ci') ?? '').trim() || null,
+        nit: String(v.get('nit') ?? '').trim() || null,
+        telefono: String(v.get('telefono') ?? '').trim() || null,
+        direccion: String(v.get('direccion') ?? '').trim() || null,
+      }, 'PATCH')
+      setEditing(false)
+      setSavedNotice('Tus datos personales (CI / NIT) quedaron guardados. Ya pueden ubicarte en caja presencial.')
+      profile.refresh()
+    }, 'Verifica que el CI tenga entre 6 y 8 dígitos, el NIT entre 5 y 12 dígitos y que el CI no esté duplicado.')
+  }
+
+  if (profile.loading || !profile.data) return null
+  const data = profile.data
+  const fullName = `${data.nombres} ${data.apellidos}`.trim()
+
+  return (
+    <section className="commerce-panel vf-customer-profile" aria-labelledby="customer-profile-title">
+      <div className="vf-customer-profile-head">
+        <div>
+          <h2 id="customer-profile-title"><IdCard size={18} aria-hidden /> Mis datos personales</h2>
+          <p className="commerce-helper">
+            Registra tu <strong>CI</strong> o <strong>NIT</strong> para que en farmacia encuentren tu cuenta al instante al comprar de forma presencial.
+          </p>
+        </div>
+        {!editing && (
+          <Button variant="secondary" onClick={() => { setSavedNotice(''); setEditing(true) }}>
+            <Pencil size={15} aria-hidden /> {data.ci || data.nit ? 'Editar mis datos' : 'Completar CI / NIT'}
+          </Button>
+        )}
+      </div>
+
+      {savedNotice && <Message type="success">{savedNotice}</Message>}
+
+      {!editing ? (
+        <dl className="vf-customer-profile-grid">
+          <div><dt>Nombre</dt><dd><strong>{fullName || '—'}</strong></dd></div>
+          <div><dt>CI</dt><dd className="numeric">{data.ci ?? <span className="muted">Sin registrar</span>}</dd></div>
+          <div><dt>NIT</dt><dd className="numeric">{data.nit ?? <span className="muted">Sin registrar</span>}</dd></div>
+          <div><dt>Teléfono</dt><dd className="numeric">{data.telefono ?? <span className="muted">—</span>}</dd></div>
+          <div><dt>Dirección</dt><dd>{data.direccion ?? <span className="muted">—</span>}</dd></div>
+        </dl>
+      ) : (
+        <form className="commerce-form" onSubmit={submit} key={data.id}>
+          <div className="commerce-inline">
+            <label>Nombres<input name="nombres" required maxLength={100} defaultValue={data.nombres} /></label>
+            <label>Apellidos<input name="apellidos" maxLength={100} defaultValue={data.apellidos} /></label>
+          </div>
+          <div className="commerce-inline">
+            <label>CI <span className="commerce-helper">(6 a 8 dígitos)</span><input name="ci" inputMode="numeric" pattern="[0-9]{6,8}" minLength={6} maxLength={8} placeholder="Ej. 7845123" defaultValue={data.ci ?? ''} /></label>
+            <label>NIT <span className="commerce-helper">(5 a 12 dígitos)</span><input name="nit" inputMode="numeric" pattern="[0-9]{5,12}" minLength={5} maxLength={12} placeholder="Ej. 1020304015" defaultValue={data.nit ?? ''} /></label>
+          </div>
+          <div className="commerce-inline">
+            <label>Teléfono<input name="telefono" maxLength={20} defaultValue={data.telefono ?? ''} /></label>
+            <label>Dirección<input name="direccion" maxLength={200} defaultValue={data.direccion ?? ''} /></label>
+          </div>
+          {saveAction.error && <Message type="error">{saveAction.error}</Message>}
+          <div className="commerce-order-actions">
+            <Button type="submit" disabled={saveAction.busy}>{saveAction.busy ? 'Guardando…' : 'Guardar mis datos'}</Button>
+            <Button type="button" variant="ghost" disabled={saveAction.busy} onClick={() => setEditing(false)}>Cancelar</Button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}
+
 export function CustomerOrdersPage() {
   const auth = useAuth()
   const userId = auth.state.user?.id
@@ -270,6 +349,8 @@ export function CustomerOrdersPage() {
       )}
       {identity.error && <Message type="error" retry={identity.refresh}>{identity.error}</Message>}
       {orders.error && <Message type="error" retry={orders.refresh}>{orders.error}</Message>}
+
+      {userId && identity.data?.tipo === 'cliente' && <CustomerProfileCard userId={userId} />}
 
       {orders.data && orders.data.length > 0 && (
         <div className="vf-orders-filters" role="group" aria-label="Filtrar pedidos por estado">

@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { CheckCircle2, Clock3, PackagePlus, Pencil, Pill, Send, Trash2, XCircle } from 'lucide-react'
+import { CheckCircle2, Clock3, FlaskConical, PackagePlus, Pencil, Pill, Plus, RotateCcw, Send, Trash2, XCircle } from 'lucide-react'
 import { Button } from '../../shared/ui/Button'
 import {
   dateLabel, money, query, roles, send, useAction, useOperationId, useResource,
@@ -7,6 +7,7 @@ import {
   type Product, type Sale, type SalesHistory, type StaffApplication, type StaffBranch,
   type StaffMember, type StockMovement, type StockShipment,
 } from './api'
+import { ProductImagePicker } from './ProductImagePicker'
 import { Message } from './shared'
 import { Receipt } from './Receipt'
 
@@ -36,7 +37,7 @@ export function AccessDesk({ branch, userId }: { branch: StaffBranch; userId: st
   const action = useAction()
   const shiftAction = useAction()
   const [status, setStatus] = useState('')
-  const [deactivate, setDeactivate] = useState<StaffMember | null>(null)
+  const [staffActionTarget, setStaffActionTarget] = useState<{ member: StaffMember; mode: 'deactivate' | 'reactivate' | 'delete' } | null>(null)
   const [deletingShift, setDeletingShift] = useState<AssignedShift | null>(null)
   const pending = useMemo(
     () => applications.data?.solicitudes.filter(item => item.sucursal === branch.id && item.estado === 'pendiente'),
@@ -129,29 +130,70 @@ export function AccessDesk({ branch, userId }: { branch: StaffBranch; userId: st
         {team.error && <Message type="error" retry={team.refresh}>{team.error}</Message>}
         {team.data?.personal.length === 0 && <Message>Aún no hay cuentas asignadas.</Message>}
         <ul className="commerce-lines">
-          {team.data?.personal.map(person => <li key={person.sub}>
-            <div>
-              <strong>{person.nombre}</strong>
-              <small>{roles[person.rol]} · {person.activo ? 'Activo' : 'Desactivado'}</small>
-              <small className="vf-shift-inline">
-                <Clock3 size={13} aria-hidden />
-                {person.turno
-                  ? ` ${person.turno.nombre} (${person.turno.horaInicio} – ${person.turno.horaFin})`
-                  : ' Sin turno asignado'}
-              </small>
-            </div>
-            {person.activo && person.sePuedeDesactivar && <Button variant="ghost" disabled={action.busy} onClick={() => setDeactivate(person)}>Desactivar acceso</Button>}
-          </li>)}
+          {team.data?.personal.map(person => {
+            const canManage = person.sePuedeGestionar ?? person.sePuedeDesactivar
+            return (
+              <li key={person.sub}>
+                <div>
+                  <strong>{person.nombre}</strong>
+                  <small>{roles[person.rol]} · {person.activo ? 'Activo' : 'Desactivado'}</small>
+                  <small className="vf-shift-inline">
+                    <Clock3 size={13} aria-hidden />
+                    {person.turno
+                      ? ` ${person.turno.nombre} (${person.turno.horaInicio} – ${person.turno.horaFin})`
+                      : ' Sin turno asignado'}
+                  </small>
+                </div>
+                {canManage && (
+                  <div className="vf-inline-actions">
+                    {person.activo ? (
+                      <Button variant="ghost" disabled={action.busy} onClick={() => setStaffActionTarget({ member: person, mode: 'deactivate' })}>
+                        Desactivar acceso
+                      </Button>
+                    ) : (
+                      <Button variant="secondary" disabled={action.busy} onClick={() => setStaffActionTarget({ member: person, mode: 'reactivate' })}>
+                        <RotateCcw size={14} aria-hidden /> Reactivar acceso
+                      </Button>
+                    )}
+                    <Button variant="ghost" disabled={action.busy} onClick={() => setStaffActionTarget({ member: person, mode: 'delete' })}>
+                      <Trash2 size={14} aria-hidden /> Eliminar cuenta
+                    </Button>
+                  </div>
+                )}
+              </li>
+            )
+          })}
         </ul>
-        {deactivate && <div className="commerce-confirm">
-          <p>¿Desactivar a <strong>{deactivate.nombre}</strong> en esta sucursal?</p>
+        {staffActionTarget && <div className="commerce-confirm">
+          <p>
+            {staffActionTarget.mode === 'deactivate' && <>¿Desactivar a <strong>{staffActionTarget.member.nombre}</strong> en esta sucursal?</>}
+            {staffActionTarget.mode === 'reactivate' && <>¿Volver a habilitar el acceso de <strong>{staffActionTarget.member.nombre}</strong> en esta sucursal?</>}
+            {staffActionTarget.mode === 'delete' && <>¿Eliminar completamente la cuenta y los turnos de <strong>{staffActionTarget.member.nombre}</strong>?</>}
+          </p>
           <Button variant="secondary" disabled={action.busy} onClick={() => void action.run(async () => {
-            await send(`/accesos/personal/${deactivate.sub}`, { sucursal: branch.id, activo: false }, 'PATCH')
-            setDeactivate(null)
-            setStatus('Acceso desactivado.')
+            const { member, mode } = staffActionTarget
+            if (mode === 'delete') {
+              const res = await send<{ historicoConservado?: boolean }>(
+                `/accesos/personal/${member.sub}` + query({ sucursal: branch.id }),
+                undefined,
+                'DELETE',
+              )
+              setStatus(
+                res.historicoConservado
+                  ? `Cuenta de ${member.nombre} eliminada del equipo (se conservaron las facturas históricas para auditoría).`
+                  : `Cuenta de ${member.nombre} eliminada completamente de la base de datos.`,
+              )
+            } else {
+              const nextActive = mode === 'reactivate'
+              await send(`/accesos/personal/${member.sub}`, { sucursal: branch.id, activo: nextActive }, 'PATCH')
+              setStatus(nextActive ? `Acceso de ${member.nombre} reactivado correctamente.` : `Acceso de ${member.nombre} desactivado.`)
+            }
+            setStaffActionTarget(null)
             team.refresh(); applications.refresh(); shifts.refresh()
-          })}>Confirmar</Button>
-          <Button variant="ghost" onClick={() => setDeactivate(null)} disabled={action.busy}>Volver</Button>
+          })}>
+            {staffActionTarget.mode === 'delete' ? 'Confirmar eliminación' : 'Confirmar'}
+          </Button>
+          <Button variant="ghost" onClick={() => setStaffActionTarget(null)} disabled={action.busy}>Volver</Button>
         </div>}
       </div>
     </div>
@@ -284,8 +326,23 @@ export function AccessDesk({ branch, userId }: { branch: StaffBranch; userId: st
 export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: string }) {
   const [offset, setOffset] = useState(0)
   const [rejectingId, setRejectingId] = useState<number | null>(null)
+  const [cancelingShipment, setCancelingShipment] = useState<StockShipment | null>(null)
   const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null)
+  const [editProdImage, setEditProdImage] = useState<string | null>(null)
   const [editingMed, setEditingMed] = useState<AdminProduct | null>(null)
+  const [deletingProduct, setDeletingProduct] = useState<AdminProduct | null>(null)
+  const [deleteBlockedProd, setDeleteBlockedProd] = useState<AdminProduct | null>(null)
+  const [zeroingProduct, setZeroingProduct] = useState<Product | null>(null)
+  const [adjustOp, setAdjustOp] = useState<'salida' | 'entrada'>('salida')
+
+  // Estado de laboratorio e imagen en Nuevo producto y Medicamento
+  const [newProdLabId, setNewProdLabId] = useState('')
+  const [newProdImage, setNewProdImage] = useState<string | null>(null)
+  const [medLabId, setMedLabId] = useState('')
+  const [addingLabTarget, setAddingLabTarget] = useState<'newProd' | 'editMed' | null>(null)
+  const [newLabName, setNewLabName] = useState('')
+  const [newLabCountry, setNewLabCountry] = useState('')
+
   const movements = useResource<StockMovement[]>('/movimientos' + query({ farmacia: branch.id, offset }), { scope: userId })
   const shipments = useResource<StockShipment[]>('/stock/envios' + query({ farmacia: branch.id }), { scope: userId, poll: 10000 })
   const catalog = useResource<Product[]>('/catalogo' + query({ farmacia: branch.id }), { public: true })
@@ -297,10 +354,13 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
   const resolveAction = useAction()
   const newProduct = useAction()
   const productEditAction = useAction()
+  const productDeleteAction = useAction()
   const medEditAction = useAction()
+  const labAction = useAction()
   const adjustmentKey = useOperationId()
   const shipmentKey = useOperationId()
   const productKey = useOperationId()
+  const zeroKey = useOperationId()
   const [status, setStatus] = useState('')
 
   const pendingShipments = useMemo(
@@ -311,23 +371,51 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
     () => (shipments.data ?? []).filter(item => item.estado !== 'pendiente'),
     [shipments.data],
   )
+  const stockedItems = useMemo(
+    () => (catalog.data ?? []).filter(item => item.disponible > 0),
+    [catalog.data],
+  )
+
+  function saveNewLab() {
+    const nombre = newLabName.trim()
+    if (!nombre) return
+    const target = addingLabTarget
+    void labAction.run(async () => {
+      const created = await send<{ id: number; nombre: string }>('/admin/laboratorios', {
+        farmacia: branch.id,
+        nombre,
+        paisOrigen: newLabCountry.trim() || null,
+      })
+      setNewLabName('')
+      setNewLabCountry('')
+      setAddingLabTarget(null)
+      if (target === 'newProd') setNewProdLabId(String(created.id))
+      if (target === 'editMed') setMedLabId(String(created.id))
+      adminRefs.refresh()
+      setStatus(`Laboratorio "${created.nombre}" guardado y disponible en la lista.`)
+    }, 'Ya existe un laboratorio con ese nombre o los datos son inválidos.')
+  }
 
   function sendShipment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
     const values = new FormData(form)
+    const fechaVencimiento = String(values.get('fechaVencimiento') ?? '').trim() || null
+    const codigoLote = String(values.get('codigoLote') ?? '').trim() || null
     const body = {
       farmacia: branch.id,
       codigo: Number(values.get('codigo')),
       cantidad: Number(values.get('cantidad')),
       motivo: String(values.get('motivo') ?? '').trim(),
+      ...(fechaVencimiento ? { fechaVencimiento } : {}),
+      ...(codigoLote ? { codigoLote } : {}),
     }
     void shipmentAction.run(async () => {
       const created = await send<StockShipment>('/stock/envios', { ...body, operacionId: shipmentKey.idFor(body) })
       shipmentKey.finish()
       form.reset()
       shipments.refresh()
-      setStatus(`Envío #${created.id} creado (${created.productoNombre} · +${created.cantidad} u.). Quedó pendiente de confirmación del jefe de sucursal.`)
+      setStatus(`Envío #${created.id} creado (${created.productoNombre} · +${created.cantidad} u.${created.fechaVencimiento ? ` · vence ${created.fechaVencimiento}` : ''}). Quedó pendiente de confirmación del jefe de sucursal.`)
     }, 'No se pudo registrar el envío de stock. Revisa los datos e intenta de nuevo.')
   }
 
@@ -350,45 +438,87 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
     }, 'Este envío ya fue resuelto anteriormente. La lista se actualizó.')
   }
 
+  function cancelPendingShipment(shipment: StockShipment) {
+    void shipmentAction.run(async () => {
+      await send(`/stock/envios/${shipment.id}`, undefined, 'DELETE')
+      setCancelingShipment(null)
+      shipments.refresh()
+      setStatus(`Envío pendiente #${shipment.id} cancelado y eliminado.`)
+    }, 'El envío ya fue confirmado o rechazado por el jefe y no puede cancelarse.')
+  }
+
   function adjust(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
     const values = new FormData(form)
+    const isEntry = values.get('operacion') === 'entrada'
+    const fechaVencimiento = isEntry ? (String(values.get('fechaVencimiento') ?? '').trim() || null) : null
+    const codigoLote = isEntry ? (String(values.get('codigoLote') ?? '').trim() || null) : null
     const body = {
       farmacia: branch.id,
       codigo: Number(values.get('codigo')),
-      cantidad: Number(values.get('cantidad')) * (values.get('operacion') === 'salida' ? -1 : 1),
+      cantidad: Number(values.get('cantidad')) * (isEntry ? 1 : -1),
       motivo: String(values.get('motivo') ?? '').trim(),
+      ...(fechaVencimiento ? { fechaVencimiento } : {}),
+      ...(codigoLote ? { codigoLote } : {}),
     }
     void adjustment.run(async () => {
       await send('/stock', { ...body, operacionId: adjustmentKey.idFor(body) })
       adjustmentKey.finish()
       form.reset()
+      setAdjustOp('salida')
       movements.refresh()
       catalog.refresh()
       setStatus('Movimiento de stock registrado.')
     }, 'El ajuste dejaría menos unidades que las reservadas o supera los límites permitidos.')
   }
 
+  function zeroOutStock(codigo: number, nombre: string, disponible: number, motivo: string) {
+    const body = {
+      farmacia: branch.id,
+      codigo,
+      cantidad: -disponible,
+      motivo: motivo.trim() || 'Retiro por error de ingreso en stock',
+    }
+    void adjustment.run(async () => {
+      await send('/stock', { ...body, operacionId: zeroKey.idFor(body) })
+      zeroKey.finish()
+      setZeroingProduct(null)
+      setDeleteBlockedProd(null)
+      movements.refresh()
+      catalog.refresh()
+      adminProducts.refresh()
+      setStatus(`Stock de ${nombre} (#${codigo}) llevado a 0 en esta sucursal.`)
+    }, 'No se pudo llevar el stock a 0 porque hay unidades reservadas en pedidos activos.')
+  }
+
   function createProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
     const values = new FormData(form)
+    const accionTerapeutica = String(values.get('accionTerapeutica') ?? '').trim() || null
+    const laboratorioId = newProdLabId ? Number(newProdLabId) : null
     const body = {
       farmacia: branch.id,
       categoria: Number(values.get('categoria')),
       nombre: String(values.get('nombre') ?? '').trim(),
       presentacion: String(values.get('presentacion') ?? '').trim(),
       precioCentavos: Math.round(Number(values.get('precio')) * 100),
+      ...(laboratorioId ? { laboratorioId } : {}),
+      ...(accionTerapeutica ? { accionTerapeutica } : {}),
+      ...(newProdImage ? { imagenUrl: newProdImage } : {}),
     }
     void newProduct.run(async () => {
       const product = await send<{ codigo: number; nombre: string }>('/productos', { ...body, operacionId: productKey.idFor(body) })
       productKey.finish()
       form.reset()
+      setNewProdLabId('')
+      setNewProdImage(null)
+      setAddingLabTarget(null)
       catalog.refresh()
       adminProducts.refresh()
       setStatus(`${product.nombre} · código ${product.codigo}. Ya puedes enviar unidades a la sucursal.`)
-    }, 'Revisa si ese producto ya existe o cambió la sucursal.')
+    }, 'Revisa los datos del producto, categoría o imagen e intenta nuevamente.')
   }
 
   function saveProductEdit(event: FormEvent<HTMLFormElement>) {
@@ -405,12 +535,32 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
         precioVentaCentavos: Math.round(Number(values.get('precioVenta')) * 100),
         precioCompraCentavos: precioCompraRaw ? Math.round(Number(precioCompraRaw) * 100) : null,
         descripcion: String(values.get('descripcion') ?? '').trim() || null,
+        imagenUrl: editProdImage,
       }, 'PATCH')
       setEditingProduct(null)
+      setEditProdImage(null)
       adminProducts.refresh()
       catalog.refresh()
       setStatus(`Producto #${editingProduct.codigo} actualizado (si cambió el precio, quedó registrado en bitacora_precio).`)
     }, 'No se pudo actualizar el producto. Verifica que el precio de venta sea mayor a 0.')
+  }
+
+  function confirmDeleteProduct(prod: AdminProduct) {
+    void productDeleteAction.run(async () => {
+      try {
+        await send(`/admin/productos/${prod.codigo}` + query({ farmacia: branch.id }), undefined, 'DELETE')
+        setDeletingProduct(null)
+        setDeleteBlockedProd(null)
+        adminProducts.refresh()
+        catalog.refresh()
+        shipments.refresh()
+        setStatus(`Producto #${prod.codigo} (${prod.nombre}) eliminado correctamente.`)
+      } catch (failure) {
+        setDeletingProduct(null)
+        if (prod.stock > 0) setDeleteBlockedProd(prod)
+        throw failure
+      }
+    }, 'Este producto ya tiene ventas o pedidos registrados; no puede eliminarse, pero puedes vaciar su stock a 0.')
   }
 
   function saveMedication(event: FormEvent<HTMLFormElement>) {
@@ -420,11 +570,11 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
     void medEditAction.run(async () => {
       await send(`/admin/medicamentos/${editingMed.codigo}`, {
         farmacia: branch.id,
-        laboratorioId: Number(values.get('laboratorioId')),
-        fechaVencimiento: String(values.get('fechaVencimiento') ?? '').trim() || null,
+        laboratorioId: Number(medLabId || values.get('laboratorioId')),
         accionTerapeutica: String(values.get('accionTerapeutica') ?? '').trim() || null,
       }, 'PUT')
       setEditingMed(null)
+      setAddingLabTarget(null)
       adminProducts.refresh()
       setStatus(`Ficha de medicamento guardada para ${editingMed.nombre}.`)
     })
@@ -471,7 +621,9 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
                   <strong>Envío #{item.id} · {item.productoNombre} ({item.codigo})</strong>
                   <small>
                     Cantidad: <strong>+{item.cantidad} unidades</strong>
-                    {item.presentacion ? ` · ${item.presentacion}` : ''} · Motivo: {item.motivo}
+                    {item.presentacion ? ` · ${item.presentacion}` : ''}
+                    {item.fechaVencimiento ? ` · Vence: ${item.fechaVencimiento}` : ''}
+                    {item.codigoLote ? ` · Lote: ${item.codigoLote}` : ''} · Motivo: {item.motivo}
                   </small>
                   <small>Enviado por {item.enviadoPorNombre ?? 'Supervisor'} · {dateLabel(item.fechaEnvio)}</small>
                 </div>
@@ -525,8 +677,14 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
                   ))}
                 </select>
               </label>
-              <label>Unidades a enviar<input name="cantidad" type="number" min={1} max={100000} step={1} required /></label>
-              <label>Motivo / referencia de despacho<input name="motivo" minLength={3} maxLength={200} placeholder="Ej. Reposición semanal almacén central" required /></label>
+              <div className="commerce-inline">
+                <label>Unidades a enviar<input name="cantidad" type="number" min={1} max={100000} step={1} required /></label>
+                <label>Fecha de vencimiento <span className="commerce-helper">(lote)</span><input name="fechaVencimiento" type="date" /></label>
+              </div>
+              <div className="commerce-inline">
+                <label>Código de lote <span className="commerce-helper">(opcional)</span><input name="codigoLote" maxLength={50} placeholder="Ej. LOT-2026-A" /></label>
+                <label>Motivo / referencia de despacho<input name="motivo" minLength={3} maxLength={200} placeholder="Ej. Reposición semanal almacén central" required /></label>
+              </div>
               {shipmentAction.error && <Message type="error">{shipmentAction.error}</Message>}
               <Button type="submit" disabled={shipmentAction.busy || !catalog.data?.length}>
                 {shipmentAction.busy ? 'Enviando…' : 'Enviar reposición'}
@@ -536,14 +694,52 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
           <div className="commerce-panel">
             <h3>Nuevo producto</h3>
             <form onSubmit={createProduct} className="commerce-form">
-              <label>Nombre del producto<input name="nombre" required maxLength={90} /></label>
-              <label>Presentación<input name="presentacion" required maxLength={100} /></label>
+              <div className="commerce-inline">
+                <label>Nombre del producto<input name="nombre" required maxLength={90} /></label>
+                <label>Presentación<input name="presentacion" required maxLength={100} placeholder="Ej. Caja, Frasco, Tubo" /></label>
+              </div>
               <div className="commerce-inline">
                 <label>Categoría<select name="categoria" defaultValue="" required><option value="">Elige categoría</option>
                   {categories.data?.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}
                 </select></label>
                 <label>Precio (Bs)<input name="precio" type="number" min={0.01} step={0.01} required /></label>
               </div>
+              <div className="commerce-inline">
+                <label>Laboratorio <span className="commerce-helper">(lista guardada)</span>
+                  <select name="laboratorioId" value={newProdLabId} onChange={e => setNewProdLabId(e.target.value)}>
+                    <option value="">Sin laboratorio / No aplica</option>
+                    {adminRefs.data?.laboratorios.map(lab => <option key={lab.id} value={lab.id}>{lab.nombre}</option>)}
+                  </select>
+                </label>
+                <label>Acción terapéutica <span className="commerce-helper">(opcional)</span>
+                  <input name="accionTerapeutica" maxLength={100} placeholder="Ej. Analgésico y antipirético" />
+                </label>
+              </div>
+              <div className="vf-lab-quick-row">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setAddingLabTarget(prev => prev === 'newProd' ? null : 'newProd')}
+                >
+                  <FlaskConical size={15} aria-hidden /> {addingLabTarget === 'newProd' ? 'Ocultar nuevo laboratorio' : '+ Nuevo laboratorio'}
+                </Button>
+              </div>
+              {addingLabTarget === 'newProd' && (
+                <div className="vf-lab-inline-box">
+                  <div className="commerce-inline">
+                    <label>Nombre del laboratorio<input value={newLabName} onChange={e => setNewLabName(e.target.value)} maxLength={100} placeholder="Ej. Laboratorios Bagó" /></label>
+                    <label>País de origen <span className="commerce-helper">(opcional)</span><input value={newLabCountry} onChange={e => setNewLabCountry(e.target.value)} maxLength={50} placeholder="Ej. Bolivia" /></label>
+                  </div>
+                  {labAction.error && <Message type="error">{labAction.error}</Message>}
+                  <div className="commerce-order-actions">
+                    <Button type="button" variant="secondary" disabled={labAction.busy || !newLabName.trim()} onClick={saveNewLab}>
+                      <Plus size={14} aria-hidden /> {labAction.busy ? 'Guardando…' : 'Guardar laboratorio'}
+                    </Button>
+                    <Button type="button" variant="ghost" disabled={labAction.busy} onClick={() => setAddingLabTarget(null)}>Cancelar</Button>
+                  </div>
+                </div>
+              )}
+              <ProductImagePicker value={newProdImage} onChange={setNewProdImage} disabled={newProduct.busy} />
               {categories.error && <Message type="error" retry={categories.refresh}>{categories.error}</Message>}
               {newProduct.error && <Message type="error">{newProduct.error}</Message>}
               <Button type="submit" disabled={newProduct.busy || !categories.data?.length}>Guardar producto</Button>
@@ -569,9 +765,20 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
                 </select>
               </label>
               <div className="commerce-inline">
-                <label>Tipo de ajuste<select name="operacion" defaultValue="salida"><option value="salida">Salida / Merma</option><option value="entrada">Entrada / Corrección</option></select></label>
+                <label>Tipo de ajuste
+                  <select name="operacion" value={adjustOp} onChange={e => setAdjustOp(e.target.value === 'entrada' ? 'entrada' : 'salida')}>
+                    <option value="salida">Salida / Merma</option>
+                    <option value="entrada">Entrada / Corrección</option>
+                  </select>
+                </label>
                 <label>Unidades<input name="cantidad" type="number" min={1} step={1} max={10000} required /></label>
               </div>
+              {adjustOp === 'entrada' && (
+                <div className="commerce-inline">
+                  <label>Fecha de vencimiento <span className="commerce-helper">(lote)</span><input name="fechaVencimiento" type="date" /></label>
+                  <label>Código de lote <span className="commerce-helper">(opcional)</span><input name="codigoLote" maxLength={50} placeholder="Ej. LOT-2026-B" /></label>
+                </div>
+              )}
               <label>Motivo<input name="motivo" minLength={3} maxLength={200} required /></label>
               {adjustment.error && <Message type="error">{adjustment.error}</Message>}
               <Button type="submit" disabled={adjustment.busy || !catalog.data?.length}>Registrar ajuste</Button>
@@ -586,7 +793,7 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
                   <li key={item.id}>
                     <div>
                       <strong>Envío #{item.id} · {item.productoNombre} (+{item.cantidad})</strong>
-                      <small>{item.motivo}{item.observacion ? ` · Obs: ${item.observacion}` : ''}</small>
+                      <small>{item.motivo}{item.fechaVencimiento ? ` · Vence ${item.fechaVencimiento}` : ''}{item.observacion ? ` · Obs: ${item.observacion}` : ''}</small>
                       <small>{item.fechaResolucion ? dateLabel(item.fechaResolucion) : dateLabel(item.fechaEnvio)}</small>
                     </div>
                     <span className={`commerce-state ${item.estado === 'recibido' ? 'commerce-state--listo' : 'commerce-state--cancelado'}`}>
@@ -601,6 +808,62 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
       )}
     </div>
 
+    {branch.rol === 'jefe' && (
+      <section className="commerce-panel commerce-table-panel" aria-labelledby="jefe-stocked-title">
+        <div className="commerce-section-head">
+          <h3 id="jefe-stocked-title">Existencias activas en sucursal</h3>
+          <span>Si ingresaste un medicamento por error, puedes retirar su stock a 0 dejando constancia</span>
+        </div>
+        {zeroingProduct && (
+          <form
+            className="commerce-form commerce-confirm"
+            onSubmit={event => {
+              event.preventDefault()
+              const motivo = String(new FormData(event.currentTarget).get('motivo') ?? '').trim()
+              zeroOutStock(zeroingProduct.codigo, zeroingProduct.nombre, zeroingProduct.disponible, motivo)
+            }}
+          >
+            <p>
+              ¿Retirar del stock las <strong>{zeroingProduct.disponible} unidades</strong> de <strong>{zeroingProduct.nombre} (#{zeroingProduct.codigo})</strong> y dejarlo en 0?
+            </p>
+            <label>Motivo de corrección
+              <input name="motivo" minLength={3} maxLength={200} defaultValue="Error de ingreso en stock" required />
+            </label>
+            <div className="commerce-order-actions">
+              <Button type="submit" variant="secondary" disabled={adjustment.busy}>Confirmar retiro a 0</Button>
+              <Button type="button" variant="ghost" disabled={adjustment.busy} onClick={() => setZeroingProduct(null)}>Volver</Button>
+            </div>
+          </form>
+        )}
+        {stockedItems.length === 0 && <Message>No hay productos con stock mayor a 0 en esta sucursal.</Message>}
+        {stockedItems.length > 0 && (
+          <div className="commerce-table-scroll" tabIndex={0} role="region" aria-label="Tabla de existencias en sucursal">
+            <table className="commerce-table">
+              <thead>
+                <tr><th>Cód.</th><th>Producto</th><th>Precio</th><th>Stock</th><th>Vencimiento</th><th>Acción</th></tr>
+              </thead>
+              <tbody>
+                {stockedItems.map(item => (
+                  <tr key={item.codigo}>
+                    <th scope="row" className="numeric">#{item.codigo}</th>
+                    <td><strong>{item.nombre}</strong>{item.presentacion && <small className="muted"> · {item.presentacion}</small>}</td>
+                    <td className="numeric">{money(item.precioCentavos)}</td>
+                    <td className="numeric"><strong>{item.disponible}</strong></td>
+                    <td className="numeric">{item.fechaVencimiento ?? <span className="muted">—</span>}</td>
+                    <td>
+                      <Button variant="ghost" disabled={adjustment.busy} onClick={() => setZeroingProduct(item)}>
+                        <Trash2 size={14} aria-hidden /> Quitar de stock
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    )}
+
     {branch.rol === 'supervisor' && (
       <section className="commerce-panel commerce-table-panel" aria-labelledby="catalog-admin-title">
         <div className="commerce-section-head">
@@ -609,7 +872,7 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
         </div>
 
         {editingProduct && (
-          <form className="commerce-form vf-shift-form" onSubmit={saveProductEdit}>
+          <form className="commerce-form vf-shift-form" onSubmit={saveProductEdit} key={editingProduct.codigo}>
             <h4>Editando producto #{editingProduct.codigo} · {editingProduct.nombre}</h4>
             <div className="commerce-inline">
               <label>Nombre<input name="nombre" defaultValue={editingProduct.nombre} maxLength={100} required /></label>
@@ -626,31 +889,53 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
               <label>Precio de venta (Bs)<input name="precioVenta" type="number" min={0.01} step={0.01} defaultValue={(editingProduct.precioVentaCentavos / 100).toFixed(2)} required /></label>
               <label>Descripción<input name="descripcion" defaultValue={editingProduct.descripcion ?? ''} maxLength={200} /></label>
             </div>
+            <ProductImagePicker value={editProdImage} onChange={setEditProdImage} disabled={productEditAction.busy} />
             {productEditAction.error && <Message type="error">{productEditAction.error}</Message>}
             <div className="commerce-order-actions">
               <Button type="submit" disabled={productEditAction.busy}>{productEditAction.busy ? 'Guardando…' : 'Guardar cambios'}</Button>
-              <Button type="button" variant="ghost" disabled={productEditAction.busy} onClick={() => setEditingProduct(null)}>Cancelar</Button>
+              <Button type="button" variant="ghost" disabled={productEditAction.busy} onClick={() => { setEditingProduct(null); setEditProdImage(null) }}>Cancelar</Button>
             </div>
           </form>
         )}
 
         {editingMed && (
-          <form className="commerce-form vf-shift-form" onSubmit={saveMedication}>
+          <form className="commerce-form vf-shift-form" onSubmit={saveMedication} key={editingMed.codigo}>
             <h4>Especialización medicamento · #{editingMed.codigo} {editingMed.nombre}</h4>
             <div className="commerce-inline">
               <label>Laboratorio
-                <select name="laboratorioId" defaultValue={editingMed.medicamento?.laboratorioId ?? ''} required>
+                <select name="laboratorioId" value={medLabId} onChange={e => setMedLabId(e.target.value)} required>
                   <option value="">Selecciona laboratorio</option>
                   {adminRefs.data?.laboratorios.map(lab => <option key={lab.id} value={lab.id}>{lab.nombre}</option>)}
                 </select>
-              </label>
-              <label>Fecha de vencimiento
-                <input name="fechaVencimiento" type="date" defaultValue={editingMed.medicamento?.fechaVencimiento ?? ''} />
               </label>
               <label>Acción terapéutica
                 <input name="accionTerapeutica" maxLength={100} defaultValue={editingMed.medicamento?.accionTerapeutica ?? ''} placeholder="Ej. Analgésico / Antipirético" />
               </label>
             </div>
+            <div className="vf-lab-quick-row">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setAddingLabTarget(prev => prev === 'editMed' ? null : 'editMed')}
+              >
+                <FlaskConical size={15} aria-hidden /> {addingLabTarget === 'editMed' ? 'Ocultar nuevo laboratorio' : '+ Nuevo laboratorio'}
+              </Button>
+            </div>
+            {addingLabTarget === 'editMed' && (
+              <div className="vf-lab-inline-box">
+                <div className="commerce-inline">
+                  <label>Nombre del laboratorio<input value={newLabName} onChange={e => setNewLabName(e.target.value)} maxLength={100} placeholder="Ej. Laboratorios IFA" /></label>
+                  <label>País de origen <span className="commerce-helper">(opcional)</span><input value={newLabCountry} onChange={e => setNewLabCountry(e.target.value)} maxLength={50} /></label>
+                </div>
+                {labAction.error && <Message type="error">{labAction.error}</Message>}
+                <div className="commerce-order-actions">
+                  <Button type="button" variant="secondary" disabled={labAction.busy || !newLabName.trim()} onClick={saveNewLab}>
+                    <Plus size={14} aria-hidden /> {labAction.busy ? 'Guardando…' : 'Guardar laboratorio'}
+                  </Button>
+                  <Button type="button" variant="ghost" disabled={labAction.busy} onClick={() => setAddingLabTarget(null)}>Cancelar</Button>
+                </div>
+              </div>
+            )}
             {medEditAction.error && <Message type="error">{medEditAction.error}</Message>}
             <div className="commerce-order-actions">
               <Button type="submit" disabled={medEditAction.busy}>{medEditAction.busy ? 'Guardando…' : 'Guardar medicamento'}</Button>
@@ -662,9 +947,33 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
                   setStatus(`Especialización medicamento retirada de #${editingMed.codigo}.`)
                 })}>Quitar ficha</Button>
               )}
-              <Button type="button" variant="ghost" disabled={medEditAction.busy} onClick={() => setEditingMed(null)}>Cancelar</Button>
+              <Button type="button" variant="ghost" disabled={medEditAction.busy} onClick={() => { setEditingMed(null); setAddingLabTarget(null) }}>Cancelar</Button>
             </div>
           </form>
+        )}
+
+        {deletingProduct && (
+          <div className="commerce-confirm">
+            <p>¿Eliminar el producto <strong>#{deletingProduct.codigo} {deletingProduct.nombre}</strong> del catálogo y su stock?</p>
+            <Button variant="secondary" disabled={productDeleteAction.busy} onClick={() => confirmDeleteProduct(deletingProduct)}>
+              Confirmar eliminación
+            </Button>
+            <Button variant="ghost" disabled={productDeleteAction.busy} onClick={() => setDeletingProduct(null)}>Volver</Button>
+          </div>
+        )}
+        {productDeleteAction.error && (
+          <div className="commerce-confirm">
+            <Message type="error">{productDeleteAction.error}</Message>
+            {deleteBlockedProd && deleteBlockedProd.stock > 0 && (
+              <Button
+                variant="secondary"
+                disabled={adjustment.busy}
+                onClick={() => zeroOutStock(deleteBlockedProd.codigo, deleteBlockedProd.nombre, deleteBlockedProd.stock, 'Retiro por error de ingreso en stock')}
+              >
+                Vaciar stock de #{deleteBlockedProd.codigo} a 0 en esta sucursal
+              </Button>
+            )}
+          </div>
         )}
 
         {adminProducts.loading && <Message>Cargando catálogo…</Message>}
@@ -673,16 +982,22 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
           <div className="commerce-table-scroll" tabIndex={0} role="region" aria-label="Tabla de catálogo y medicamentos">
             <table className="commerce-table">
               <thead>
-                <tr><th>Cód.</th><th>Producto</th><th>Categoría</th><th>Precio venta</th><th>Stock</th><th>Medicamento</th><th>Acciones</th></tr>
+                <tr><th>Cód.</th><th>Producto</th><th>Categoría</th><th>Precio venta</th><th>Stock</th><th>Vencimiento</th><th>Medicamento</th><th>Acciones</th></tr>
               </thead>
               <tbody>
                 {adminProducts.data.map(prod => (
                   <tr key={prod.codigo}>
                     <th scope="row" className="numeric">#{prod.codigo}</th>
-                    <td><strong>{prod.nombre}</strong>{prod.presentacion && <small className="muted"> · {prod.presentacion}</small>}</td>
+                    <td>
+                      <div className="vf-prod-row-cell">
+                        {prod.imagenUrl && <img className="vf-prod-thumb" src={prod.imagenUrl} alt="" />}
+                        <span><strong>{prod.nombre}</strong>{prod.presentacion && <small className="muted"> · {prod.presentacion}</small>}</span>
+                      </div>
+                    </td>
                     <td>{prod.categoriaNombre ?? 'Sin categoría'}</td>
                     <td className="numeric"><strong>{money(prod.precioVentaCentavos)}</strong></td>
                     <td className="numeric">{prod.stock}</td>
+                    <td className="numeric">{prod.loteVencimiento ?? prod.medicamento?.fechaVencimiento ?? <span className="muted">—</span>}</td>
                     <td>
                       {prod.medicamento
                         ? <span className="vf-med-tag">{prod.medicamento.laboratorioNombre ?? 'Lab.'}{prod.medicamento.accionTerapeutica ? ` · ${prod.medicamento.accionTerapeutica}` : ''}</span>
@@ -690,8 +1005,9 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
                     </td>
                     <td>
                       <div className="vf-inline-actions">
-                        <Button variant="ghost" onClick={() => { setEditingMed(null); setEditingProduct(prod) }}><Pencil size={14} aria-hidden /> Precio</Button>
-                        <Button variant="ghost" onClick={() => { setEditingProduct(null); setEditingMed(prod) }}><Pill size={14} aria-hidden /> Medicamento</Button>
+                        <Button variant="ghost" onClick={() => { setEditingMed(null); setDeletingProduct(null); setEditingProduct(prod); setEditProdImage(prod.imagenUrl ?? null) }}><Pencil size={14} aria-hidden /> Precio</Button>
+                        <Button variant="ghost" onClick={() => { setEditingProduct(null); setDeletingProduct(null); setEditingMed(prod); setMedLabId(prod.medicamento?.laboratorioId ? String(prod.medicamento.laboratorioId) : '') }}><Pill size={14} aria-hidden /> Medicamento</Button>
+                        <Button variant="ghost" onClick={() => { setEditingProduct(null); setEditingMed(null); setDeleteBlockedProd(null); setDeletingProduct(prod) }}><Trash2 size={14} aria-hidden /> Eliminar</Button>
                       </div>
                     </td>
                   </tr>
@@ -706,13 +1022,22 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
     {branch.rol === 'supervisor' && (
       <section className="commerce-panel commerce-table-panel" aria-labelledby="supervisor-shipments-title">
         <h3 id="supervisor-shipments-title">Envíos de stock a esta sucursal</h3>
+        {cancelingShipment && (
+          <div className="commerce-confirm">
+            <p>¿Cancelar y eliminar el envío pendiente <strong>#{cancelingShipment.id}</strong> ({cancelingShipment.productoNombre} · +{cancelingShipment.cantidad} u.)?</p>
+            <Button variant="secondary" disabled={shipmentAction.busy} onClick={() => cancelPendingShipment(cancelingShipment)}>
+              Confirmar cancelación
+            </Button>
+            <Button variant="ghost" disabled={shipmentAction.busy} onClick={() => setCancelingShipment(null)}>Volver</Button>
+          </div>
+        )}
         {shipments.loading && <Message>Consultando envíos…</Message>}
         {shipments.error && <Message type="error" retry={shipments.refresh}>{shipments.error}</Message>}
         {shipments.data?.length === 0 && <Message>Aún no se han enviado reposiciones a esta sucursal.</Message>}
         {!!shipments.data?.length && <div className="commerce-table-scroll" tabIndex={0} role="region" aria-label="Tabla de envíos de stock">
           <table className="commerce-table">
             <thead>
-              <tr><th>Envío</th><th>Fecha</th><th>Producto</th><th>Unidades</th><th>Motivo</th><th>Estado</th><th>Resolución</th></tr>
+              <tr><th>Envío</th><th>Fecha</th><th>Producto</th><th>Unidades</th><th>Vencimiento</th><th>Motivo</th><th>Estado</th><th>Resolución / Acción</th></tr>
             </thead>
             <tbody>
               {shipments.data.map(item => (
@@ -721,6 +1046,7 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
                   <td>{dateLabel(item.fechaEnvio)}</td>
                   <td>{item.productoNombre} <small className="muted">(#{item.codigo})</small></td>
                   <td className="numeric">+{item.cantidad}</td>
+                  <td className="numeric">{item.fechaVencimiento ?? <span className="muted">—</span>}</td>
                   <td>{item.motivo}</td>
                   <td>
                     <span className={`commerce-state ${item.estado === 'recibido' ? 'commerce-state--listo' : item.estado === 'rechazado' ? 'commerce-state--cancelado' : 'commerce-state--en_preparacion'}`}>
@@ -728,9 +1054,13 @@ export function StockDesk({ branch, userId }: { branch: StaffBranch; userId: str
                     </span>
                   </td>
                   <td>
-                    {item.resueltoPorNombre
+                    {item.estado === 'pendiente' ? (
+                      <Button variant="ghost" disabled={shipmentAction.busy} onClick={() => setCancelingShipment(item)}>
+                        <Trash2 size={14} aria-hidden /> Cancelar envío
+                      </Button>
+                    ) : item.resueltoPorNombre
                       ? <>{item.resueltoPorNombre}{item.observacion ? <small className="muted"> · {item.observacion}</small> : null}</>
-                      : <span className="muted">Esperando jefe</span>}
+                      : <span className="muted">—</span>}
                   </td>
                 </tr>
               ))}

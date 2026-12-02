@@ -47,6 +47,8 @@ function CustomersSection({ branch, userId }: { branch: StaffBranch; userId: str
       farmacia: branch.id,
       nombres: String(v.get('nombres') ?? '').trim(),
       apellidos: String(v.get('apellidos') ?? '').trim(),
+      ci: String(v.get('ci') ?? '').trim() || null,
+      nit: String(v.get('nit') ?? '').trim() || null,
       telefono: String(v.get('telefono') ?? '').trim() || null,
       direccion: String(v.get('direccion') ?? '').trim() || null,
       correo: String(v.get('correo') ?? '').trim() || null,
@@ -61,7 +63,7 @@ function CustomersSection({ branch, userId }: { branch: StaffBranch; userId: str
       }
       setEditing(null)
       list.refresh()
-    })
+    }, 'Revisa que el CI tenga entre 6 y 8 dígitos, el NIT entre 5 y 12 dígitos y que el CI no esté duplicado.')
   }
 
   return <section className="commerce-panel" aria-labelledby="admin-clientes-title">
@@ -82,7 +84,7 @@ function CustomersSection({ branch, userId }: { branch: StaffBranch; userId: str
     <div className="vf-admin-toolbar">
       <label className="vf-admin-search">
         <Search size={16} aria-hidden />
-        <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por nombre, correo, teléfono o ID…" aria-label="Buscar clientes" />
+        <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por CI, NIT, nombre, correo o ID…" aria-label="Buscar clientes" />
       </label>
       <Button onClick={() => { setDeleting(null); setEditing('new') }}><Plus size={16} aria-hidden /> Nuevo cliente</Button>
     </div>
@@ -96,9 +98,11 @@ function CustomersSection({ branch, userId }: { branch: StaffBranch; userId: str
         <div className="commerce-inline">
           <label>Nombres<input name="nombres" required maxLength={100} defaultValue={editing === 'new' ? '' : editing.nombres} /></label>
           <label>Apellidos<input name="apellidos" required maxLength={100} defaultValue={editing === 'new' ? '' : editing.apellidos} /></label>
-          <label>Teléfono<input name="telefono" maxLength={20} defaultValue={editing === 'new' ? '' : (editing.telefono ?? '')} /></label>
+          <label>CI <span className="commerce-helper">(6–8 dígitos)</span><input name="ci" inputMode="numeric" pattern="[0-9]{6,8}" minLength={6} maxLength={8} placeholder="Ej. 7845123" defaultValue={editing === 'new' ? '' : (editing.ci ?? '')} /></label>
+          <label>NIT <span className="commerce-helper">(5–12 dígitos)</span><input name="nit" inputMode="numeric" pattern="[0-9]{5,12}" minLength={5} maxLength={12} placeholder="Ej. 1020304015" defaultValue={editing === 'new' ? '' : (editing.nit ?? '')} /></label>
         </div>
         <div className="commerce-inline">
+          <label>Teléfono<input name="telefono" maxLength={20} defaultValue={editing === 'new' ? '' : (editing.telefono ?? '')} /></label>
           <label>Correo electrónico<input name="correo" type="email" maxLength={150} defaultValue={editing === 'new' ? '' : (editing.correo ?? '')} /></label>
           <label>Dirección<input name="direccion" maxLength={200} defaultValue={editing === 'new' ? '' : (editing.direccion ?? '')} /></label>
         </div>
@@ -128,12 +132,21 @@ function CustomersSection({ branch, userId }: { branch: StaffBranch; userId: str
     {!!list.data?.length && (
       <div className="commerce-table-scroll" tabIndex={0} role="region" aria-label="Tabla de clientes">
         <table className="commerce-table">
-          <thead><tr><th>ID</th><th>Nombre completo</th><th>Teléfono</th><th>Correo</th><th>Dirección</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>ID</th><th>Nombre completo</th><th>CI / NIT</th><th>Teléfono</th><th>Correo</th><th>Dirección</th><th>Acciones</th></tr></thead>
           <tbody>
             {list.data.map(row => (
               <tr key={row.id}>
                 <th scope="row" className="numeric">#{row.id}</th>
                 <td><strong>{row.nombres} {row.apellidos}</strong></td>
+                <td className="numeric">
+                  {row.ci || row.nit ? (
+                    <span>
+                      {row.ci && <><strong>CI:</strong> {row.ci}</>}
+                      {row.ci && row.nit && ' · '}
+                      {row.nit && <><strong>NIT:</strong> {row.nit}</>}
+                    </span>
+                  ) : <span className="muted">—</span>}
+                </td>
                 <td className="numeric">{row.telefono ?? <span className="muted">—</span>}</td>
                 <td>{row.correo ?? <span className="muted">—</span>}</td>
                 <td>{row.direccion ?? <span className="muted">—</span>}</td>
