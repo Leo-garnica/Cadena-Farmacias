@@ -149,10 +149,14 @@ export async function counterSale(db: PoolClient, data: Checkout) {
     if (rows[0].empleado_sub !== sub || rows[0].solicitud !== solicitud) throw new ConflictException()
     return sale(db, rows[0].id)
   }
-  if (cliente !== null && !(await db.query(`SELECT 1 FROM public.cliente_sucursal WHERE id_cliente=$1 AND id_farmacia=$2
-    UNION ALL SELECT 1 FROM public.pedido WHERE id_cliente=$1 AND id_farmacia=$2 AND id_venta IS NOT NULL LIMIT 1`,
-  [cliente, farmacia])).rowCount) {
-    throw new NotFoundException()
+  if (cliente !== null) {
+    if (!(await db.query('SELECT 1 FROM public.cliente WHERE id_cliente=$1 FOR SHARE', [cliente])).rowCount) {
+      throw new NotFoundException()
+    }
+    await db.query(
+      'INSERT INTO public.cliente_sucursal(id_farmacia, id_cliente) VALUES ($1, $2) ON CONFLICT (id_farmacia, id_cliente) DO NOTHING',
+      [farmacia, cliente],
+    )
   }
   const lines = await lockInventory(db, farmacia, items)
   const total = amount(lines)

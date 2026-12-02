@@ -332,7 +332,7 @@ export class CommerceStaff {
         `SELECT 1 WHERE EXISTS (SELECT 1 FROM public.venta WHERE id_empleado = $1)
            OR EXISTS (SELECT 1 FROM public.salario WHERE id_empleado = $1)
            OR EXISTS (SELECT 1 FROM public.pedido WHERE asignado = $2 OR cliente_sub = $2)
-           OR EXISTS (SELECT 1 FROM public.venta_comercio WHERE empleado_sub = $2 OR cliente_sub = $2)
+           OR EXISTS (SELECT 1 FROM public.venta_comercio WHERE empleado_sub = $2)
            OR EXISTS (SELECT 1 FROM public.movimiento_stock WHERE actor = $2)
            OR EXISTS (SELECT 1 FROM public.envio_stock WHERE enviado_por = $2 OR resuelto_por = $2)
            OR EXISTS (SELECT 1 FROM public.alta_producto_comercio WHERE actor = $2)
