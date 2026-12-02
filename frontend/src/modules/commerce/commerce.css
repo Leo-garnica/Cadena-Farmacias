@@ -761,6 +761,143 @@
   .commerce-quantity { margin-left: 0; }
 }
 
+/* ── Selector de imagen con vista previa en óvalo de tienda ── */
+.vf-img-picker {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  background: #F8FAFC;
+  flex-wrap: wrap;
+}
+.vf-img-picker-preview {
+  width: 78px;
+  height: 90px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: radial-gradient(circle at 50% 36%, #F7F9FC 0%, #E7ECF4 100%);
+  border: 1px solid #DCE5F2;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  overflow: hidden;
+}
+.vf-img-picker-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 10px rgb(12 18 36 / 18%));
+}
+.vf-img-picker-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  color: #64748B;
+  font-size: 11px;
+}
+.vf-img-picker-controls {
+  flex: 1;
+  min-width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vf-img-picker-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--navy-deep);
+}
+.vf-img-picker-toggle {
+  font-size: 12.5px;
+  color: #475569;
+}
+
+/* ── Alta rápida de laboratorio y miniaturas de catálogo ── */
+.vf-lab-quick-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: -4px;
+}
+.vf-lab-inline-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #C8DAF9;
+  border-radius: 8px;
+  background: #F4F8FF;
+}
+.vf-prod-row-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.vf-prod-thumb {
+  width: 34px;
+  height: 38px;
+  border-radius: 999px;
+  padding: 4px;
+  object-fit: contain;
+  background: radial-gradient(circle at 50% 36%, #F7F9FC 0%, #E7ECF4 100%);
+  border: 1px solid #E2E8F0;
+  flex-shrink: 0;
+}
+.vf-ops-canvas .commerce-table .vf-inline-actions {
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+.vf-ops-canvas .commerce-table .vf-inline-actions .button {
+  min-height: 32px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  gap: 5px;
+}
+
+/* ── Perfil personal del cliente (CI / NIT) en Mis pedidos ── */
+.vf-customer-profile {
+  margin-bottom: 18px;
+}
+.vf-customer-profile-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.vf-customer-profile-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font: 700 17px/1.2 var(--font-heading);
+  color: var(--navy-deep);
+}
+.vf-customer-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px 18px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid #E6ECF5;
+}
+.vf-customer-profile-grid dt {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748B;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.vf-customer-profile-grid dd {
+  margin: 0;
+  font-size: 14px;
+  color: var(--navy-deep);
+}
+
 @page {
   size: auto;
   margin: 12mm;

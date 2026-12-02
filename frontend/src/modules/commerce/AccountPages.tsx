@@ -123,17 +123,28 @@ export function CustomerLoginPage() {
             <div className="commerce-auth-head">
               <span className="account-auth-icon" aria-hidden="true"><CheckCircle2 size={22} /></span>
               <h2>Completa tu cuenta</h2>
-              <p>Solo necesitamos tu nombre para emitir tus comprobantes de compra.</p>
+              <p>Registra tus datos y tu CI o NIT para emitir comprobantes y encontrarte rápido al comprar en sucursal.</p>
             </div>
             <form className="commerce-form" onSubmit={event => {
               event.preventDefault()
-              const nombre = String(new FormData(event.currentTarget).get('nombre') ?? '').trim()
+              const values = new FormData(event.currentTarget)
+              const nombre = String(values.get('nombre') ?? '').trim()
+              const apellidos = String(values.get('apellidos') ?? '').trim() || null
+              const ci = String(values.get('ci') ?? '').trim() || null
+              const nit = String(values.get('nit') ?? '').trim() || null
+              const telefono = String(values.get('telefono') ?? '').trim() || null
               void action.run(async () => {
-                await send('/clientes', { nombre })
+                await send('/clientes', { nombre, apellidos, ci, nit, telefono })
                 identity.refresh()
-              })
+              }, 'Verifica tu CI (6 a 8 dígitos) o NIT (5 a 12 dígitos) e intenta nuevamente.')
             }}>
-              <label>Nombre completo<input name="nombre" autoComplete="name" minLength={2} maxLength={120} required /></label>
+              <label>Nombres<input name="nombre" autoComplete="given-name" minLength={2} maxLength={100} required /></label>
+              <label>Apellidos <span className="commerce-helper">(opcional)</span><input name="apellidos" autoComplete="family-name" maxLength={100} /></label>
+              <div className="commerce-inline">
+                <label>CI <span className="commerce-helper">(6–8 dígitos)</span><input name="ci" inputMode="numeric" pattern="[0-9]{6,8}" minLength={6} maxLength={8} placeholder="Ej. 7845123" /></label>
+                <label>NIT <span className="commerce-helper">(5–12 dígitos)</span><input name="nit" inputMode="numeric" pattern="[0-9]{5,12}" minLength={5} maxLength={12} placeholder="Ej. 1020304015" /></label>
+              </div>
+              <label>Teléfono <span className="commerce-helper">(opcional)</span><input name="telefono" autoComplete="tel" maxLength={20} /></label>
               {action.error && <Message type="error">{action.error}</Message>}
               <Button type="submit" disabled={action.busy}>{action.busy ? 'Guardando…' : 'Continuar'}</Button>
             </form>

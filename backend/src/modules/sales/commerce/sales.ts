@@ -27,6 +27,7 @@ interface SaleData {
 const saleProjection = `v.id_venta AS id, v.id_farmacia AS farmacia,
   f.nombre AS "farmaciaNombre", f.direccion AS "farmaciaDireccion", ci.nombre AS "farmaciaCiudad",
   NULLIF(trim(concat_ws(' ', cl.nombres, cl.apellidos)), '') AS "clienteNombre",
+  cl.ci AS "clienteCi", cl.nit AS "clienteNit",
   v.fecha, v.canal,
   v.total_centavos::text AS "totalCentavos", v.empleado_sub AS empleado, v.id_pedido AS pedido,
   (v.revertida IS NOT NULL) AS revertida,

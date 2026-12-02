@@ -35,18 +35,32 @@ export class CommerceStaff {
     })
   }
 
-  registerCustomer(subject: string, name: string, email: string) {
+  registerCustomer(
+    subject: string,
+    name: string,
+    email: string,
+    extra: { apellidos?: string | null; ci?: string | null; nit?: string | null; telefono?: string | null; direccion?: string | null } = {},
+  ) {
     return this.database.transaction(async db => {
       const profile = await this.lockProfile(db, subject, name, email)
       if (profile.tipo === 'cliente') return { id: profile.id_cliente }
       if (profile.tipo === 'personal' || (await db.query(
         "SELECT 1 FROM public.solicitud_personal WHERE subject = $1 AND estado = 'pendiente'", [subject],
       )).rowCount) throw new ConflictException()
-      const personal = await db.query<{ id_cliente: number }>(`INSERT INTO public.cliente (id_cliente, nombres, correo)
-        VALUES (nextval('public.comercio_identificador_seq'), $1, $2) RETURNING id_cliente`, [name, email])
+      const ci = extra.ci ?? null
+      const nit = extra.nit ?? null
+      if (ci) {
+        const dup = await db.query('SELECT 1 FROM public.cliente WHERE ci = $1 LIMIT 1', [ci])
+        if (dup.rowCount) throw new ConflictException('Ya existe un cliente registrado con ese CI.')
+      }
+      const fullName = `${name} ${extra.apellidos ?? ''}`.trim().slice(0, 150)
+      const personal = await db.query<{ id_cliente: number }>(`INSERT INTO public.cliente
+        (id_cliente, nombres, apellidos, ci, nit, telefono, direccion, correo)
+        VALUES (nextval('public.comercio_identificador_seq'), $1, $2, $3, $4, $5, $6, $7) RETURNING id_cliente`,
+      [name, extra.apellidos ?? null, ci, nit, extra.telefono ?? null, extra.direccion ?? null, email])
       const id = personal.rows[0].id_cliente
       await db.query("UPDATE public.identidad_comercio SET tipo = 'cliente', id_cliente = $2, nombre = $3, correo = $4 WHERE subject = $1",
-        [subject, id, name, email])
+        [subject, id, fullName, email])
       return { id }
     })
   }
@@ -134,6 +148,7 @@ export class CommerceStaff {
       const { rows } = await db.query(`SELECT s.subject AS sub, i.nombre, i.correo,
         s.rol, s.id_farmacia AS sucursal, s.id_empleado AS "empleadoId", s.activo,
         (s.activo AND s.rol = $3) AS "sePuedeDesactivar",
+        (s.rol = $3) AS "sePuedeGestionar",
         (SELECT jsonb_build_object(
             'id', t.id_turno,
             'nombre', COALESCE(t.nombre, 'Turno ' || t.id_turno),
@@ -269,19 +284,75 @@ export class CommerceStaff {
     })
   }
 
-  deactivate(subject: string, branch: number, target: string) {
+  setStaffActive(subject: string, branch: number, target: string, activo: boolean) {
     return this.database.transaction(async db => {
-      const previous = (await db.query<{ rol: StaffRole }>(
-        'SELECT rol FROM public.personal_sucursal WHERE subject = $1 AND id_farmacia = $2', [target, branch],
+      const previous = (await db.query<{ rol: StaffRole; activo: boolean }>(
+        'SELECT rol, activo FROM public.personal_sucursal WHERE subject = $1 AND id_farmacia = $2 FOR UPDATE',
+        [target, branch],
       )).rows[0]
       if (!previous) throw new NotFoundException()
       await this.access.requireBranch(db, subject, branch, [approvingRole(previous.rol)])
       if (subject === target) throw new ForbiddenException()
-      const result = await db.query(`UPDATE public.personal_sucursal SET activo = false, actualizado_en = clock_timestamp()
-        WHERE subject = $1 AND id_farmacia = $2 AND rol = $3 AND activo`, [target, branch, previous.rol])
-      if (!result.rowCount) throw new ConflictException()
-      await this.logEvent(db, subject, target, branch, 'desactivada')
-      return { sub: target, sucursal: branch, activo: false }
+      if (previous.activo === activo) throw new ConflictException()
+      await db.query(
+        `UPDATE public.personal_sucursal SET activo = $4, actualizado_en = clock_timestamp()
+         WHERE subject = $1 AND id_farmacia = $2 AND rol = $3`,
+        [target, branch, previous.rol, activo],
+      )
+      await this.logEvent(db, subject, target, branch, activo ? 'reactivada' : 'desactivada')
+      return { sub: target, sucursal: branch, activo }
+    })
+  }
+
+  deleteStaff(subject: string, branch: number, target: string) {
+    return this.database.transaction(async db => {
+      const previous = (await db.query<{ rol: StaffRole; id_empleado: number }>(
+        'SELECT rol, id_empleado FROM public.personal_sucursal WHERE subject = $1 AND id_farmacia = $2 FOR UPDATE',
+        [target, branch],
+      )).rows[0]
+      if (!previous) throw new NotFoundException()
+      await this.access.requireBranch(db, subject, branch, [approvingRole(previous.rol)])
+      if (subject === target) throw new ForbiddenException()
+
+      await db.query('DELETE FROM public.asignacion_turno WHERE id_empleado = $1', [previous.id_empleado])
+      await db.query('DELETE FROM public.personal_sucursal WHERE subject = $1 AND id_farmacia = $2', [target, branch])
+      await db.query('DELETE FROM public.solicitud_personal WHERE subject = $1 AND id_farmacia = $2', [target, branch])
+
+      const otherBranches = await db.query(
+        `SELECT 1 WHERE EXISTS (SELECT 1 FROM public.personal_sucursal WHERE subject = $1)
+           OR EXISTS (SELECT 1 FROM public.supervisor_departamento WHERE subject = $1)`,
+        [target],
+      )
+      if (otherBranches.rowCount) {
+        await this.logEvent(db, subject, target, branch, 'eliminada')
+        return { sub: target, sucursal: branch, eliminado: true, historicoConservado: true }
+      }
+
+      const historyRefs = await db.query(
+        `SELECT 1 WHERE EXISTS (SELECT 1 FROM public.venta WHERE id_empleado = $1)
+           OR EXISTS (SELECT 1 FROM public.salario WHERE id_empleado = $1)
+           OR EXISTS (SELECT 1 FROM public.pedido WHERE asignado = $2 OR cliente_sub = $2)
+           OR EXISTS (SELECT 1 FROM public.venta_comercio WHERE empleado_sub = $2 OR cliente_sub = $2)
+           OR EXISTS (SELECT 1 FROM public.movimiento_stock WHERE actor = $2)
+           OR EXISTS (SELECT 1 FROM public.envio_stock WHERE enviado_por = $2 OR resuelto_por = $2)
+           OR EXISTS (SELECT 1 FROM public.alta_producto_comercio WHERE actor = $2)
+           OR EXISTS (SELECT 1 FROM public.personal_sucursal WHERE aprobado_por = $2)
+           OR EXISTS (SELECT 1 FROM public.solicitud_personal WHERE resuelto_por = $2)`,
+        [previous.id_empleado, target],
+      )
+
+      if (historyRefs.rowCount) {
+        await db.query("UPDATE public.identidad_comercio SET tipo = 'solicitante' WHERE subject = $1 AND tipo = 'personal'", [target])
+        await this.logEvent(db, subject, target, branch, 'eliminada')
+        return { sub: target, sucursal: branch, eliminado: true, historicoConservado: true }
+      }
+
+      await db.query('DELETE FROM public.evento_personal WHERE actor = $1 OR objetivo = $1', [target])
+      await db.query('DELETE FROM public.solicitud_personal WHERE subject = $1', [target])
+      await db.query('DELETE FROM public.usuario WHERE id_empleado = $1', [previous.id_empleado])
+      await db.query('DELETE FROM public.identidad_comercio WHERE subject = $1', [target])
+      await db.query('DELETE FROM public.empleado WHERE id_empleado = $1', [previous.id_empleado])
+      return { sub: target, sucursal: branch, eliminado: true, historicoConservado: false }
     })
   }
 

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common'
 import type { PoolClient } from 'pg'
 import { setAuditActorIfAvailable } from './stock.js'
-import { civilDate, id, optionalText, text } from './validation.js'
+import { civilDate, id, optionalCi, optionalNit, optionalProductImage, optionalText, text } from './validation.js'
 
 const branchDate = "(CURRENT_TIMESTAMP AT TIME ZONE 'America/La_Paz')::date"
 
@@ -39,7 +39,7 @@ function optionalEmail(value: unknown) {
 
 export async function adminReferences(db: PoolClient, branchId: number, supervisorSub: string | null) {
   const categorias = await db.query('SELECT id_categoria AS id, nombre FROM public.categoria ORDER BY nombre, id_categoria')
-  const laboratorios = await db.query('SELECT id_laboratorio AS id, nombre FROM public.laboratorio ORDER BY nombre, id_laboratorio')
+  const laboratorios = await db.query('SELECT id_laboratorio AS id, nombre, pais_origen AS "paisOrigen", telefono FROM public.laboratorio ORDER BY nombre, id_laboratorio')
   const cargos = await db.query('SELECT id_cargo AS id, nombre, round(COALESCE(sueldo_base,0)*100)::bigint AS "sueldoBaseCentavos" FROM public.cargo ORDER BY nombre, id_cargo')
   const roles = await db.query('SELECT id_rol AS id, nombre_rol AS nombre, descripcion FROM public.rol ORDER BY id_rol')
   const ciudades = supervisorSub
@@ -73,19 +73,39 @@ export async function adminReferences(db: PoolClient, branchId: number, supervis
   }
 }
 
+/* ── 0. LABORATORIOS (public.laboratorio) ── */
+
+export async function createLaboratory(db: PoolClient, body: Record<string, unknown>) {
+  const nombre = text(body.nombre, 100)
+  const paisOrigen = optionalText(body.paisOrigen, 50)
+  const telefono = optionalText(body.telefono, 20)
+  const existing = await db.query<{ id: number }>(
+    'SELECT id_laboratorio AS id FROM public.laboratorio WHERE lower(trim(nombre)) = lower($1) LIMIT 1',
+    [nombre],
+  )
+  if (existing.rowCount) throw new ConflictException('Ya existe un laboratorio con ese nombre.')
+  const { rows } = await db.query<{ id: number; nombre: string; paisOrigen: string | null; telefono: string | null }>(
+    `INSERT INTO public.laboratorio(id_laboratorio, nombre, telefono, pais_origen)
+     VALUES (nextval('public.comercio_identificador_seq'), $1, $2, $3)
+     RETURNING id_laboratorio AS id, nombre, pais_origen AS "paisOrigen", telefono`,
+    [nombre, telefono, paisOrigen],
+  )
+  return rows[0]
+}
+
 /* ── 1. CLIENTES (public.cliente + public.cliente_sucursal) ── */
 
 export async function listCustomers(db: PoolClient, branchId: number, isSupervisor: boolean, query: string) {
   const where = isSupervisor
-    ? `($1::text = '' OR position(lower($1::text) in lower(concat_ws(' ', c.id_cliente, c.nombres, c.apellidos, c.telefono, c.correo))) > 0)`
+    ? `($1::text = '' OR position(lower($1::text) in lower(concat_ws(' ', c.id_cliente, c.nombres, c.apellidos, c.ci, c.nit, c.telefono, c.correo))) > 0)`
     : `(EXISTS (SELECT 1 FROM public.cliente_sucursal cs WHERE cs.id_cliente=c.id_cliente AND cs.id_farmacia=$1::int)
         OR EXISTS (SELECT 1 FROM public.pedido p WHERE p.id_cliente=c.id_cliente AND p.id_farmacia=$1::int)
         OR EXISTS (SELECT 1 FROM public.venta v JOIN public.empleado e ON e.id_empleado=v.id_empleado WHERE v.id_cliente=c.id_cliente AND e.id_farmacia=$1::int))
-      AND ($2::text = '' OR position(lower($2::text) in lower(concat_ws(' ', c.id_cliente, c.nombres, c.apellidos, c.telefono, c.correo))) > 0)`
+      AND ($2::text = '' OR position(lower($2::text) in lower(concat_ws(' ', c.id_cliente, c.nombres, c.apellidos, c.ci, c.nit, c.telefono, c.correo))) > 0)`
   const params = isSupervisor ? [query] : [branchId, query]
   const { rows } = await db.query(`SELECT c.id_cliente AS id,
       COALESCE(c.nombres, '') AS nombres, COALESCE(c.apellidos, '') AS apellidos,
-      c.telefono, c.direccion, c.correo,
+      c.ci, c.nit, c.telefono, c.direccion, c.correo,
       (SELECT count(*)::int FROM public.venta v WHERE v.id_cliente=c.id_cliente) AS "ventasCount"
     FROM public.cliente c
     WHERE ${where}
@@ -97,6 +117,8 @@ export interface CustomerInput {
   farmacia: number
   nombres: string
   apellidos: string
+  ci: string | null
+  nit: string | null
   telefono: string | null
   direccion: string | null
   correo: string | null
@@ -107,6 +129,8 @@ export function parseCustomerInput(body: Record<string, unknown>, requireBranch 
     farmacia: requireBranch ? id(body.farmacia) : 0,
     nombres: text(body.nombres, 100),
     apellidos: text(body.apellidos, 100),
+    ci: optionalCi(body.ci),
+    nit: optionalNit(body.nit),
     telefono: optionalText(body.telefono, 20),
     direccion: optionalText(body.direccion, 200),
     correo: optionalEmail(body.correo),
@@ -114,11 +138,15 @@ export function parseCustomerInput(body: Record<string, unknown>, requireBranch 
 }
 
 export async function createCustomer(db: PoolClient, input: CustomerInput) {
+  if (input.ci) {
+    const dup = await db.query('SELECT 1 FROM public.cliente WHERE ci = $1 LIMIT 1', [input.ci])
+    if (dup.rowCount) throw new ConflictException('Ya existe un cliente registrado con ese CI.')
+  }
   const { rows } = await db.query<{ id: number }>(
-    `INSERT INTO public.cliente(id_cliente, nombres, apellidos, telefono, direccion, correo)
-     VALUES (nextval('public.comercio_identificador_seq'), $1, $2, $3, $4, $5)
+    `INSERT INTO public.cliente(id_cliente, nombres, apellidos, ci, nit, telefono, direccion, correo)
+     VALUES (nextval('public.comercio_identificador_seq'), $1, $2, $3, $4, $5, $6, $7)
      RETURNING id_cliente AS id`,
-    [input.nombres, input.apellidos, input.telefono, input.direccion, input.correo],
+    [input.nombres, input.apellidos, input.ci, input.nit, input.telefono, input.direccion, input.correo],
   )
   const customerId = rows[0].id
   await db.query(
@@ -129,6 +157,8 @@ export async function createCustomer(db: PoolClient, input: CustomerInput) {
     id: customerId,
     nombres: input.nombres,
     apellidos: input.apellidos,
+    ci: input.ci,
+    nit: input.nit,
     telefono: input.telefono,
     direccion: input.direccion,
     correo: input.correo,
@@ -156,13 +186,52 @@ async function ensureCustomerInBranch(db: PoolClient, customerId: number, branch
 
 export async function updateCustomer(db: PoolClient, customerId: number, branchId: number, isSupervisor: boolean, input: CustomerInput) {
   await ensureCustomerInBranch(db, customerId, branchId, isSupervisor)
+  if (input.ci) {
+    const dup = await db.query('SELECT 1 FROM public.cliente WHERE ci = $1 AND id_cliente <> $2 LIMIT 1', [input.ci, customerId])
+    if (dup.rowCount) throw new ConflictException('Ya existe otro cliente registrado con ese CI.')
+  }
   const { rows } = await db.query(
     `UPDATE public.cliente
-     SET nombres=$2, apellidos=$3, telefono=$4, direccion=$5, correo=$6
+     SET nombres=$2, apellidos=$3, ci=$4, nit=$5, telefono=$6, direccion=$7, correo=$8
      WHERE id_cliente=$1
-     RETURNING id_cliente AS id, COALESCE(nombres,'') AS nombres, COALESCE(apellidos,'') AS apellidos, telefono, direccion, correo`,
-    [customerId, input.nombres, input.apellidos, input.telefono, input.direccion, input.correo],
+     RETURNING id_cliente AS id, COALESCE(nombres,'') AS nombres, COALESCE(apellidos,'') AS apellidos, ci, nit, telefono, direccion, correo`,
+    [customerId, input.nombres, input.apellidos, input.ci, input.nit, input.telefono, input.direccion, input.correo],
   )
+  return rows[0]
+}
+
+export async function getCustomerProfile(db: PoolClient, customerId: number) {
+  const { rows } = await db.query(
+    `SELECT id_cliente AS id, COALESCE(nombres,'') AS nombres, COALESCE(apellidos,'') AS apellidos,
+       ci, nit, telefono, direccion, correo
+     FROM public.cliente WHERE id_cliente=$1`,
+    [customerId],
+  )
+  if (!rows.length) throw new NotFoundException()
+  return rows[0]
+}
+
+export async function updateCustomerProfile(db: PoolClient, customerId: number, sub: string, body: Record<string, unknown>) {
+  const nombres = text(body.nombres, 100)
+  const apellidos = optionalText(body.apellidos, 100) ?? ''
+  const ci = optionalCi(body.ci)
+  const nit = optionalNit(body.nit)
+  const telefono = optionalText(body.telefono, 20)
+  const direccion = optionalText(body.direccion, 200)
+  if (ci) {
+    const dup = await db.query('SELECT 1 FROM public.cliente WHERE ci = $1 AND id_cliente <> $2 LIMIT 1', [ci, customerId])
+    if (dup.rowCount) throw new ConflictException('Ya existe otra cuenta registrada con ese CI.')
+  }
+  const { rows } = await db.query(
+    `UPDATE public.cliente
+     SET nombres=$2, apellidos=$3, ci=$4, nit=$5, telefono=$6, direccion=$7
+     WHERE id_cliente=$1
+     RETURNING id_cliente AS id, COALESCE(nombres,'') AS nombres, COALESCE(apellidos,'') AS apellidos, ci, nit, telefono, direccion, correo`,
+    [customerId, nombres, apellidos || null, ci, nit, telefono, direccion],
+  )
+  if (!rows.length) throw new NotFoundException()
+  const fullName = `${nombres} ${apellidos}`.trim().slice(0, 150)
+  await db.query('UPDATE public.identidad_comercio SET nombre=$2 WHERE subject=$1', [sub, fullName])
   return rows[0]
 }
 
@@ -467,6 +536,9 @@ export async function listAdminProducts(db: PoolClient, branchId: number, query:
       CASE WHEN p.precio_compra IS NULL THEN NULL ELSE round(p.precio_compra * 100)::bigint END AS "precioCompraCentavos",
       round(COALESCE(p.precio_venta, 0) * 100)::bigint AS "precioVentaCentavos",
       COALESCE(s.cantidad, 0)::int AS stock,
+      to_char(l.fecha_vencimiento, 'YYYY-MM-DD') AS "loteVencimiento",
+      l.codigo_alfanumerico AS "loteCodigo",
+      pi.imagen_url AS "imagenUrl",
       CASE WHEN m.codigo_producto IS NOT NULL THEN jsonb_build_object(
         'laboratorioId', m.id_laboratorio,
         'laboratorioNombre', lab.nombre,
@@ -476,6 +548,8 @@ export async function listAdminProducts(db: PoolClient, branchId: number, query:
     FROM public.producto p
     LEFT JOIN public.categoria cat ON cat.id_categoria = p.id_categoria
     LEFT JOIN public.stock s ON s.codigo_producto = p.codigo_producto AND s.id_farmacia = $1::int
+    LEFT JOIN public.lote l ON l.id_lote = s.id_lote
+    LEFT JOIN public.producto_imagen pi ON pi.codigo_producto = p.codigo_producto
     LEFT JOIN public.medicamento m ON m.codigo_producto = p.codigo_producto
     LEFT JOIN public.laboratorio lab ON lab.id_laboratorio = m.id_laboratorio
     WHERE ($2::text='' OR position(lower($2::text) in lower(concat_ws(' ', p.codigo_producto, p.nombre, p.presentacion, cat.nombre))) > 0)
@@ -494,6 +568,8 @@ export async function updateProductRecord(db: PoolClient, codigo: number, branch
   const precioVentaCentavos = moneyCents(body.precioVentaCentavos, false)
   const precioCompraCentavos = optionalMoneyCents(body.precioCompraCentavos)
   const descripcion = optionalText(body.descripcion, 200)
+  const hasImageField = Object.prototype.hasOwnProperty.call(body, 'imagenUrl')
+  const imagenUrl = hasImageField ? optionalProductImage(body.imagenUrl) : undefined
   if (!(await db.query('SELECT 1 FROM public.categoria WHERE id_categoria=$1', [categoriaId])).rowCount) {
     throw new NotFoundException()
   }
@@ -508,7 +584,45 @@ export async function updateProductRecord(db: PoolClient, codigo: number, branch
     [codigo, nombre, presentacion, categoriaId, precioVentaCentavos, precioCompraCentavos, descripcion],
   )
   if (!updated.rowCount) throw new NotFoundException()
+  if (hasImageField) {
+    if (imagenUrl) {
+      await db.query(
+        `INSERT INTO public.producto_imagen(codigo_producto, imagen_url)
+         VALUES ($1, $2)
+         ON CONFLICT (codigo_producto) DO UPDATE SET imagen_url=EXCLUDED.imagen_url, actualizado_en=clock_timestamp()`,
+        [codigo, imagenUrl],
+      )
+    } else {
+      await db.query('DELETE FROM public.producto_imagen WHERE codigo_producto=$1', [codigo])
+    }
+  }
   return (await listAdminProducts(db, branchId, String(codigo))).find(p => p.codigo === codigo) ?? { codigo }
+}
+
+export async function deleteProductRecord(db: PoolClient, codigo: number) {
+  const exists = await db.query('SELECT 1 FROM public.producto WHERE codigo_producto=$1 FOR UPDATE', [codigo])
+  if (!exists.rowCount) throw new NotFoundException()
+  const referenced = await db.query(
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM public.detalle_venta WHERE codigo_producto=$1)
+       OR EXISTS (SELECT 1 FROM public.pedido_linea WHERE codigo_producto=$1)
+       OR EXISTS (SELECT 1 FROM public.venta_comercio_linea WHERE codigo_producto=$1)
+       OR EXISTS (SELECT 1 FROM public.producto_proveedor WHERE codigo_producto=$1)
+       OR EXISTS (SELECT 1 FROM public.composicion WHERE codigo_producto=$1)`,
+    [codigo],
+  )
+  if (referenced.rowCount) {
+    throw new ConflictException('Este producto ya tiene ventas, pedidos o referencias históricas; no se puede borrar, pero puedes vaciar su stock a 0.')
+  }
+  await db.query('DELETE FROM public.descuento WHERE codigo_producto=$1', [codigo])
+  await db.query('DELETE FROM public.envio_stock WHERE codigo_producto=$1', [codigo])
+  await db.query('DELETE FROM public.movimiento_stock WHERE codigo_producto=$1', [codigo])
+  await db.query('DELETE FROM public.stock WHERE codigo_producto=$1', [codigo])
+  await db.query('DELETE FROM public.lote WHERE codigo_producto=$1', [codigo])
+  await db.query('DELETE FROM public.medicamento WHERE codigo_producto=$1', [codigo])
+  await db.query('DELETE FROM public.producto_imagen WHERE codigo_producto=$1', [codigo])
+  await db.query('DELETE FROM public.alta_producto_comercio WHERE codigo_producto=$1', [codigo])
+  await db.query('DELETE FROM public.producto WHERE codigo_producto=$1', [codigo])
+  return { codigo, eliminado: true }
 }
 
 export async function upsertMedicationRecord(db: PoolClient, codigo: number, branchId: number, body: Record<string, unknown>) {
@@ -522,7 +636,7 @@ export async function upsertMedicationRecord(db: PoolClient, codigo: number, bra
      VALUES ($1, $2, $3::date, $4)
      ON CONFLICT (codigo_producto) DO UPDATE
      SET id_laboratorio=EXCLUDED.id_laboratorio,
-         fecha_vencimiento=EXCLUDED.fecha_vencimiento,
+         fecha_vencimiento=COALESCE(EXCLUDED.fecha_vencimiento, public.medicamento.fecha_vencimiento),
          accion_terapeutica=EXCLUDED.accion_terapeutica`,
     [codigo, laboratorioId, fechaVencimiento, accionTerapeutica],
   )

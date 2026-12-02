@@ -78,7 +78,10 @@ function normalize(value: string | null | undefined): string {
     .replace(/[\u0300-\u036f]/g, '')
 }
 
-export function productMedia(product: Pick<Product, 'codigo' | 'nombre' | 'presentacion'>): ProductMedia {
+export function productMedia(product: Pick<Product, 'codigo' | 'nombre' | 'presentacion' | 'imagenUrl'>): ProductMedia {
+  if (product.imagenUrl) {
+    return { src: product.imagenUrl, width: IMAGE_WIDTH, height: IMAGE_HEIGHT }
+  }
   const byCode = mediaByCode.get(product.codigo)
   if (byCode) return byCode
   const normalizedName = normalize(product.nombre)

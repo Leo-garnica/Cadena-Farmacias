@@ -9,6 +9,8 @@ export interface Product {
   precioCentavos: number
   precioOriginalCentavos?: number
   descuentoPorcentaje?: number
+  imagenUrl?: string | null
+  fechaVencimiento?: string | null
   disponible: number
 }
 export interface Zone { id: number; nombre: string; envioCentavos: number; plazo: string }
@@ -24,6 +26,8 @@ export interface Sale {
   farmaciaDireccion?: string | null
   farmaciaCiudad?: string | null
   clienteNombre?: string | null
+  clienteCi?: string | null
+  clienteNit?: string | null
   fecha: string
   canal: 'online' | 'presencial'
   totalCentavos: number
@@ -62,6 +66,8 @@ export interface StockShipment {
   motivo: string
   estado: 'pendiente' | 'recibido' | 'rechazado'
   fechaEnvio: string
+  fechaVencimiento?: string | null
+  codigoLote?: string | null
   enviadoPor: string
   enviadoPorNombre: string | null
   resueltoPor: string | null
@@ -99,7 +105,7 @@ export interface BranchShiftsResponse {
 }
 export interface AdminReferences {
   categorias: Array<{ id: number; nombre: string }>
-  laboratorios: Array<{ id: number; nombre: string }>
+  laboratorios: Array<{ id: number; nombre: string; paisOrigen?: string | null; telefono?: string | null }>
   cargos: Array<{ id: number; nombre: string; sueldoBaseCentavos: number }>
   roles: Array<{ id: number; nombre: string; descripcion: string | null }>
   ciudades: Array<{ id: number; nombre: string; departamento: string }>
@@ -109,10 +115,22 @@ export interface AdminCustomer {
   id: number
   nombres: string
   apellidos: string
+  ci?: string | null
+  nit?: string | null
   telefono: string | null
   direccion: string | null
   correo: string | null
   ventasCount?: number
+}
+export interface CustomerProfile {
+  id: number
+  nombres: string
+  apellidos: string
+  ci: string | null
+  nit: string | null
+  telefono: string | null
+  direccion: string | null
+  correo: string | null
 }
 export interface AdminDiscount {
   id: number
@@ -165,6 +183,9 @@ export interface AdminProduct {
   precioCompraCentavos: number | null
   precioVentaCentavos: number
   stock: number
+  loteVencimiento?: string | null
+  loteCodigo?: string | null
+  imagenUrl?: string | null
   medicamento: AdminMedication | null
 }
 export interface AdminEmployee {
@@ -210,6 +231,7 @@ export interface StaffMember {
   empleadoId?: number
   activo: boolean
   sePuedeDesactivar: boolean
+  sePuedeGestionar?: boolean
   turno?: StaffShiftSummary | null
 }
 

@@ -5,9 +5,25 @@ import { money, query, send, useAction, useCheckout, useResource, type Line, typ
 import { Message } from './shared'
 import { Receipt } from './Receipt'
 
-type Client = { id: number; nombre: string }
+type Client = {
+  id: number
+  nombre: string
+  ci?: string | null
+  nit?: string | null
+  telefono?: string | null
+  correo?: string | null
+}
 type BasketLine = Product & { cantidad: number }
 interface Checkout { farmacia: number; items: Line[]; totalEsperadoCentavos: number; cliente?: number }
+
+function clientMeta(item: Client) {
+  return [
+    item.ci ? `CI: ${item.ci}` : null,
+    item.nit ? `NIT: ${item.nit}` : null,
+    item.telefono ? `Tel: ${item.telefono}` : null,
+    item.correo ?? null,
+  ].filter(Boolean).join(' · ')
+}
 
 export function CashDesk({ branch, branchName, userId }: { branch: number; branchName?: string; userId: string }) {
   const [productSearch, setProductSearch] = useState('')
@@ -60,12 +76,17 @@ export function CashDesk({ branch, branchName, userId }: { branch: number; branc
     const values = new FormData(event.currentTarget)
     void creation.run(async () => {
       const result = await send<Client>('/caja/clientes', {
-        farmacia: branch, nombres: String(values.get('nombres') ?? '').trim(), apellidos: String(values.get('apellidos') ?? '').trim(),
+        farmacia: branch,
+        nombres: String(values.get('nombres') ?? '').trim(),
+        apellidos: String(values.get('apellidos') ?? '').trim(),
+        ci: String(values.get('ci') ?? '').trim() || null,
+        nit: String(values.get('nit') ?? '').trim() || null,
+        telefono: String(values.get('telefono') ?? '').trim() || null,
       })
       setClient(result)
       setNewClient(false)
       clients.refresh()
-    })
+    }, 'Verifica que el CI tenga 6 a 8 dígitos, el NIT 5 a 12 dígitos y que el CI no esté ya registrado.')
   }
 
   return <section aria-label="Caja presencial">
@@ -112,22 +133,39 @@ export function CashDesk({ branch, branchName, userId }: { branch: number; branc
         </ul>}
         {!purchase.pending && invalid && <Message>Revisa las cantidades disponibles antes de cobrar.</Message>}
         <fieldset className="commerce-cash-client" disabled={locked}>
-          <h3>Cliente <span className="commerce-helper">(opcional)</span></h3>
+          <h3>Cliente <span className="commerce-helper">(opcional · busca por CI, NIT o nombre)</span></h3>
           {client ? <div className="commerce-inline">
-            <strong>{client.nombre}</strong><Button variant="ghost" onClick={() => setClient(null)}>Quitar cliente</Button>
+            <div>
+              <strong>{client.nombre}</strong>
+              {clientMeta(client) && <small className="numeric" style={{ display: 'block', color: 'var(--muted)' }}>{clientMeta(client)}</small>}
+            </div>
+            <Button variant="ghost" onClick={() => setClient(null)}>Quitar cliente</Button>
           </div> : <form className="commerce-inline" onSubmit={event => { event.preventDefault(); setClientSearch(String(new FormData(event.currentTarget).get('q') ?? '').trim()) }}>
-            <label>Buscar cliente<input name="q" type="search" maxLength={100} required /></label>
+            <label>Buscar cliente (CI, NIT o nombre)<input name="q" type="search" maxLength={100} placeholder="Ej. 7845123 o nombre" required /></label>
             <Button type="submit" variant="secondary">Buscar ficha</Button>
           </form>}
           {!client && clients.error && <Message type="error" retry={clients.refresh}>{clients.error}</Message>}
-          {!client && clients.data?.length === 0 && <Message>No encontramos fichas para esa búsqueda.</Message>}
+          {!client && clients.data?.length === 0 && <Message>No encontramos fichas para ese CI, NIT o nombre.</Message>}
           {!client && <ul className="commerce-lines">
-            {clients.data?.map(item => <li key={item.id}>(#{item.id}) {item.nombre} <Button variant="secondary" onClick={() => setClient(item)}>Seleccionar</Button></li>)}
+            {clients.data?.map(item => <li key={item.id}>
+              <div>
+                <strong>{item.nombre}</strong> <small className="muted">(#{item.id})</small>
+                {clientMeta(item) && <small className="numeric" style={{ display: 'block', color: 'var(--muted)' }}>{clientMeta(item)}</small>}
+              </div>
+              <Button variant="secondary" onClick={() => setClient(item)}>Seleccionar</Button>
+            </li>)}
           </ul>}
           {!client && !newClient && <Button variant="ghost" onClick={() => setNewClient(true)}>Registrar cliente</Button>}
           {!client && newClient && <form className="commerce-form commerce-confirm" onSubmit={createClient}>
-            <label>Nombres<input name="nombres" autoComplete="given-name" maxLength={60} required /></label>
-            <label>Apellidos<input name="apellidos" autoComplete="family-name" maxLength={60} required /></label>
+            <div className="commerce-inline">
+              <label>Nombres<input name="nombres" autoComplete="given-name" maxLength={60} required /></label>
+              <label>Apellidos<input name="apellidos" autoComplete="family-name" maxLength={60} required /></label>
+            </div>
+            <div className="commerce-inline">
+              <label>CI <span className="commerce-helper">(6–8 dígitos)</span><input name="ci" inputMode="numeric" pattern="[0-9]{6,8}" minLength={6} maxLength={8} placeholder="Ej. 7845123" /></label>
+              <label>NIT <span className="commerce-helper">(5–12 dígitos)</span><input name="nit" inputMode="numeric" pattern="[0-9]{5,12}" minLength={5} maxLength={12} placeholder="Ej. 1020304015" /></label>
+            </div>
+            <label>Teléfono <span className="commerce-helper">(opcional)</span><input name="telefono" maxLength={20} /></label>
             {creation.error && <Message type="error">{creation.error}</Message>}
             <div className="commerce-inline"><Button type="submit" disabled={creation.busy}>Guardar ficha</Button><Button variant="ghost" disabled={creation.busy} onClick={() => setNewClient(false)}>Volver</Button></div>
           </form>}

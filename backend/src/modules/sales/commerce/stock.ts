@@ -49,18 +49,21 @@ export async function catalog(db: PoolClient, farmacia: number, query: string, f
       p.presentacion, ${price} AS "precioCentavos",
       round(p.precio_venta * 100)::bigint AS "precioOriginalCentavos",
       (${activeDiscount})::float8 AS "descuentoPorcentaje",
+      pi.imagen_url AS "imagenUrl",
+      to_char(l.fecha_vencimiento, 'YYYY-MM-DD') AS "fechaVencimiento",
       CASE WHEN ${sellable}
         THEN greatest(0, COALESCE(s.cantidad, 0) - COALESCE(r.cantidad, 0)) ELSE 0 END AS disponible
     FROM public.producto p
     LEFT JOIN public.stock s ON s.codigo_producto=p.codigo_producto AND s.id_farmacia=$1
     LEFT JOIN public.lote l ON l.id_lote=s.id_lote
+    LEFT JOIN public.producto_imagen pi ON pi.codigo_producto=p.codigo_producto
     LEFT JOIN LATERAL (
       SELECT sum(i.cantidad)::integer AS cantidad
       FROM public.pedido_linea i JOIN public.pedido b ON b.id_pedido=i.id_pedido
       WHERE b.id_farmacia=$1 AND i.codigo_producto=p.codigo_producto AND b.estado IN ${activeStates} AND b.vence > clock_timestamp()
     ) r ON true
     WHERE p.precio_venta > 0 AND
-      ($2='' OR position(lower($2) in lower(concat(p.nombre, ' ', p.codigo_producto, ' ', p.presentacion))) > 0)
+      ($2::text='' OR position(lower($2::text) in lower(concat(p.nombre, ' ', p.codigo_producto, ' ', p.presentacion))) > 0)
     ORDER BY p.codigo_producto LIMIT $3 OFFSET $4`, [farmacia, query, pageSize, offset(first)])
   return rows.map(row => ({
     ...row,
@@ -135,6 +138,8 @@ export async function stockMovements(db: PoolClient, farmacia: number, first?: s
 const shipmentProjection = `e.id_envio AS id, e.id_farmacia AS farmacia, e.codigo_producto AS codigo,
   COALESCE(p.nombre, 'Producto ' || e.codigo_producto) AS "productoNombre", p.presentacion,
   e.cantidad, e.motivo, e.estado, e.fecha_envio AS "fechaEnvio",
+  to_char(e.fecha_vencimiento, 'YYYY-MM-DD') AS "fechaVencimiento",
+  e.codigo_lote AS "codigoLote",
   e.enviado_por AS "enviadoPor", sender.nombre AS "enviadoPorNombre",
   e.resuelto_por AS "resueltoPor", resolver.nombre AS "resueltoPorNombre",
   e.fecha_resolucion AS "fechaResolucion", e.observacion`
@@ -157,10 +162,44 @@ export async function stockShipmentById(db: PoolClient, id: number) {
   return rows[0]
 }
 
-interface ShipmentInput { operacion: string; farmacia: number; codigo: number; cantidad: number; motivo: string; solicitud: string }
+async function assignBatchToStock(
+  db: PoolClient,
+  farmacia: number,
+  codigo: number,
+  fechaVencimiento: string | null,
+  codigoLote: string | null,
+) {
+  if (!fechaVencimiento) return
+  const lotCode = (codigoLote?.trim() || `LOT-${codigo}-${fechaVencimiento.replace(/-/g, '')}`).slice(0, 50)
+  const { rows } = await db.query<{ id_lote: number }>(
+    `INSERT INTO public.lote(id_lote, codigo_producto, codigo_alfanumerico, fecha_fabricacion, fecha_vencimiento)
+     VALUES (nextval('public.comercio_identificador_seq'), $1, $2, ${branchDate}, $3::date)
+     RETURNING id_lote`,
+    [codigo, lotCode, fechaVencimiento],
+  )
+  await db.query(
+    'UPDATE public.stock SET id_lote=$3 WHERE id_farmacia=$1 AND codigo_producto=$2',
+    [farmacia, codigo, rows[0].id_lote],
+  )
+  await db.query(
+    'UPDATE public.medicamento SET fecha_vencimiento=$2::date WHERE codigo_producto=$1',
+    [codigo, fechaVencimiento],
+  )
+}
+
+interface ShipmentInput {
+  operacion: string
+  farmacia: number
+  codigo: number
+  cantidad: number
+  motivo: string
+  solicitud: string
+  fechaVencimiento?: string | null
+  codigoLote?: string | null
+}
 
 export async function createStockShipment(db: PoolClient, sub: string, data: ShipmentInput) {
-  const { operacion, farmacia, codigo, cantidad, motivo, solicitud } = data
+  const { operacion, farmacia, codigo, cantidad, motivo, solicitud, fechaVencimiento = null, codigoLote = null } = data
   await lockOperation(db, operacion)
   const previous = (await db.query<{ id_envio: number; enviado_por: string; solicitud: string }>(
     'SELECT id_envio, enviado_por, solicitud FROM public.envio_stock WHERE operacion=$1', [operacion],
@@ -173,10 +212,22 @@ export async function createStockShipment(db: PoolClient, sub: string, data: Shi
     throw new NotFoundException()
   }
   const { rows } = await db.query<{ id_envio: number }>(`INSERT INTO public.envio_stock
-    (operacion, solicitud, id_farmacia, codigo_producto, cantidad, motivo, estado, enviado_por)
-    VALUES ($1,$2,$3,$4,$5,$6,'pendiente',$7) RETURNING id_envio`,
-  [operacion, solicitud, farmacia, codigo, cantidad, motivo, sub])
+    (operacion, solicitud, id_farmacia, codigo_producto, cantidad, motivo, estado, enviado_por, fecha_vencimiento, codigo_lote)
+    VALUES ($1,$2,$3,$4,$5,$6,'pendiente',$7,$8::date,$9) RETURNING id_envio`,
+  [operacion, solicitud, farmacia, codigo, cantidad, motivo, sub, fechaVencimiento, codigoLote])
   return stockShipmentById(db, rows[0].id_envio)
+}
+
+export async function cancelStockShipment(db: PoolClient, shipmentId: number) {
+  const { rows } = await db.query<{ id_envio: number; estado: string }>(
+    'SELECT id_envio, estado FROM public.envio_stock WHERE id_envio=$1 FOR UPDATE',
+    [shipmentId],
+  )
+  const shipment = rows[0]
+  if (!shipment) throw new NotFoundException()
+  if (shipment.estado !== 'pendiente') throw new ConflictException()
+  await db.query('DELETE FROM public.envio_stock WHERE id_envio=$1', [shipmentId])
+  return { id: shipmentId, eliminado: true }
 }
 
 export async function resolveStockShipment(
@@ -188,8 +239,16 @@ export async function resolveStockShipment(
   observacion: string | null,
 ) {
   const { rows } = await db.query<{
-    id_envio: number; id_farmacia: number; codigo_producto: number; cantidad: number; motivo: string; estado: string
-  }>(`SELECT id_envio, id_farmacia, codigo_producto, cantidad, motivo, estado
+    id_envio: number
+    id_farmacia: number
+    codigo_producto: number
+    cantidad: number
+    motivo: string
+    estado: string
+    fecha_vencimiento: string | null
+    codigo_lote: string | null
+  }>(`SELECT id_envio, id_farmacia, codigo_producto, cantidad, motivo, estado,
+      to_char(fecha_vencimiento, 'YYYY-MM-DD') AS fecha_vencimiento, codigo_lote
     FROM public.envio_stock WHERE id_envio=$1 FOR UPDATE`, [shipmentId])
   const shipment = rows[0]
   if (!shipment) throw new NotFoundException()
@@ -209,6 +268,9 @@ export async function resolveStockShipment(
     if (balance > 2_147_483_647) throw new ConflictException()
     await db.query('UPDATE public.stock SET cantidad=$3 WHERE id_farmacia=$1 AND codigo_producto=$2',
       [shipment.id_farmacia, shipment.codigo_producto, balance])
+    if (shipment.fecha_vencimiento) {
+      await assignBatchToStock(db, shipment.id_farmacia, shipment.codigo_producto, shipment.fecha_vencimiento, shipment.codigo_lote)
+    }
     const movementNote = `Recepción envío #${shipment.id_envio}: ${shipment.motivo}`.slice(0, 200)
     await db.query(`INSERT INTO public.movimiento_stock(id_farmacia,codigo_producto,cantidad,motivo,actor)
       VALUES ($1,$2,$3,$4,$5)`, [shipment.id_farmacia, shipment.codigo_producto, shipment.cantidad, movementNote, sub])
@@ -219,10 +281,19 @@ export async function resolveStockShipment(
   return stockShipmentById(db, shipmentId)
 }
 
-interface Adjustment { operacion: string; farmacia: number; codigo: number; cantidad: number; motivo: string; solicitud: string }
+interface Adjustment {
+  operacion: string
+  farmacia: number
+  codigo: number
+  cantidad: number
+  motivo: string
+  solicitud: string
+  fechaVencimiento?: string | null
+  codigoLote?: string | null
+}
 
 export async function adjustStock(db: PoolClient, sub: string, data: Adjustment) {
-  const { operacion, farmacia, codigo, cantidad, motivo, solicitud } = data
+  const { operacion, farmacia, codigo, cantidad, motivo, solicitud, fechaVencimiento = null, codigoLote = null } = data
   await lockOperation(db, operacion)
   const previous = (await db.query(`SELECT id_movimiento AS id, id_farmacia AS farmacia, codigo_producto AS codigo,
     cantidad, motivo, fecha, actor, solicitud
@@ -245,6 +316,9 @@ export async function adjustStock(db: PoolClient, sub: string, data: Adjustment)
   if (balance > 2_147_483_647 || balance < await reserved(db, farmacia, codigo)) throw new ConflictException()
   await db.query('UPDATE public.stock SET cantidad=$3 WHERE id_farmacia=$1 AND codigo_producto=$2',
     [farmacia, codigo, balance])
+  if (cantidad > 0 && fechaVencimiento) {
+    await assignBatchToStock(db, farmacia, codigo, fechaVencimiento, codigoLote)
+  }
   return (await db.query(`INSERT INTO public.movimiento_stock(id_farmacia,codigo_producto,cantidad,motivo,actor,operacion,solicitud)
     VALUES ($1,$2,$3,$4,$5,$6,$7)
     RETURNING id_movimiento AS id, id_farmacia AS farmacia, codigo_producto AS codigo, cantidad, motivo, fecha, actor`,

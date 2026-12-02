@@ -41,6 +41,16 @@ export class CommerceController {
     return this.commerce.myOrders(sub, first)
   }
 
+  @Get('cliente/perfil')
+  myProfile(@CurrentIdentity() sub: string) {
+    return this.commerce.myProfile(sub)
+  }
+
+  @Patch('cliente/perfil')
+  updateMyProfile(@CurrentIdentity() sub: string, @Body() body: unknown) {
+    return this.commerce.updateMyProfile(sub, body)
+  }
+
   @Get('cola')
   queue(@CurrentIdentity() sub: string, @Query('farmacia') branch: string,
     @Query('finalizados') finalizados?: string, @Query('offset') first?: string) {
@@ -109,9 +119,19 @@ export class CommerceController {
     return this.commerce.resolveStockShipment(sub, shipment, body)
   }
 
+  @Delete('stock/envios/:id')
+  cancelStockShipment(@CurrentIdentity() sub: string, @Param('id') shipment: string) {
+    return this.commerce.cancelStockShipment(sub, shipment)
+  }
+
   @Get('admin/referencias')
   adminReferences(@CurrentIdentity() sub: string, @Query('farmacia') branch: string) {
     return this.commerce.adminReferences(sub, branch)
+  }
+
+  @Post('admin/laboratorios')
+  adminCreateLaboratory(@CurrentIdentity() sub: string, @Body() body: unknown) {
+    return this.commerce.adminCreateLaboratory(sub, body)
   }
 
   @Get('admin/clientes')
@@ -202,6 +222,11 @@ export class CommerceController {
   @Patch('admin/productos/:codigo')
   adminUpdateProduct(@CurrentIdentity() sub: string, @Param('codigo') codigo: string, @Body() body: unknown) {
     return this.commerce.adminUpdateProduct(sub, codigo, body)
+  }
+
+  @Delete('admin/productos/:codigo')
+  adminDeleteProduct(@CurrentIdentity() sub: string, @Param('codigo') codigo: string, @Query('farmacia') branch: string) {
+    return this.commerce.adminDeleteProduct(sub, codigo, branch)
   }
 
   @Put('admin/medicamentos/:codigo')

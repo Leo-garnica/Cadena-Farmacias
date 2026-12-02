@@ -54,3 +54,30 @@ export function optionalIsoDate(input: unknown) {
   if (input === undefined || input === null || input === '') return null
   return isoDate(input)
 }
+
+export function optionalShortText(input: unknown, max: number) {
+  if (input === undefined || input === null) return null
+  if (typeof input !== 'string') throw new BadRequestException()
+  const value = input.trim().replace(/\s+/gu, ' ')
+  if (!value) return null
+  if (value.length > max) throw new BadRequestException()
+  return value
+}
+
+export function optionalCiField(input: unknown) {
+  if (input === undefined || input === null) return null
+  if (typeof input !== 'string') throw new BadRequestException('El CI debe tener entre 6 y 8 dígitos numéricos.')
+  const value = input.trim()
+  if (!value) return null
+  if (!/^\d{6,8}$/u.test(value)) throw new BadRequestException('El CI debe tener entre 6 y 8 dígitos numéricos.')
+  return value
+}
+
+export function optionalNitField(input: unknown) {
+  if (input === undefined || input === null) return null
+  if (typeof input !== 'string') throw new BadRequestException('El NIT debe tener entre 5 y 12 dígitos numéricos.')
+  const value = input.trim()
+  if (!value) return null
+  if (!/^\d{5,12}$/u.test(value)) throw new BadRequestException('El NIT debe tener entre 5 y 12 dígitos numéricos.')
+  return value
+}

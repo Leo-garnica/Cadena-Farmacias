@@ -29,7 +29,41 @@ export function text(value: unknown, max: number) {
 }
 
 export function optionalText(value: unknown, max: number) {
-  return value === undefined || value === '' ? null : text(value, max)
+  return value === undefined || value === null || value === '' ? null : text(value, max)
+}
+
+export function optionalCi(value: unknown): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') throw new BadRequestException('El CI debe tener entre 6 y 8 dígitos numéricos.')
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (!/^\d{6,8}$/u.test(trimmed)) throw new BadRequestException('El CI debe tener entre 6 y 8 dígitos numéricos.')
+  return trimmed
+}
+
+export function optionalNit(value: unknown): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') throw new BadRequestException('El NIT debe tener entre 5 y 12 dígitos numéricos.')
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (!/^\d{5,12}$/u.test(trimmed)) throw new BadRequestException('El NIT debe tener entre 5 y 12 dígitos numéricos.')
+  return trimmed
+}
+
+const dataImagePattern = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/u
+const httpsImagePattern = /^https:\/\/[^\s"'<>]{4,500}$/u
+
+export function optionalProductImage(value: unknown): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') throw new BadRequestException('La imagen del producto no tiene un formato válido.')
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (dataImagePattern.test(trimmed)) {
+    if (trimmed.length > 360_000) throw new BadRequestException('La imagen supera el tamaño máximo permitido.')
+    return trimmed
+  }
+  if (httpsImagePattern.test(trimmed)) return trimmed
+  throw new BadRequestException('Formato de imagen no permitido. Usa PNG, JPG o WebP.')
 }
 
 export function offset(value?: string) {
