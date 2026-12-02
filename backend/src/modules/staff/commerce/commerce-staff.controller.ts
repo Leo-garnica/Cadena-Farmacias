@@ -1,7 +1,10 @@
 import { BadRequestException, Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common'
 import { CurrentIdentity, CurrentIdentityEmail, VerifiedIdentity } from '../../access/public.js'
 import { CommerceStaff } from './commerce-staff.service.js'
-import { actorId, bodyObject, emailField, identifier, isoDate, nameField, optionalIsoDate, resolution, staffRole } from './staff-input.js'
+import {
+  actorId, bodyObject, emailField, identifier, isoDate, nameField,
+  optionalCiField, optionalIsoDate, optionalNitField, optionalShortText, resolution, staffRole,
+} from './staff-input.js'
 
 @Controller('comercio')
 @VerifiedIdentity()
@@ -16,7 +19,13 @@ export class CommerceStaffController {
   @Post('clientes')
   customer(@CurrentIdentity() subject: string, @CurrentIdentityEmail() email: string | null, @Body() input: unknown) {
     const body = bodyObject(input)
-    return this.staff.registerCustomer(subject, nameField(body.nombre), emailField(email))
+    return this.staff.registerCustomer(subject, nameField(body.nombre), emailField(email), {
+      apellidos: optionalShortText(body.apellidos, 100),
+      ci: optionalCiField(body.ci),
+      nit: optionalNitField(body.nit),
+      telefono: optionalShortText(body.telefono, 20),
+      direccion: optionalShortText(body.direccion, 200),
+    })
   }
 
   @Post('accesos/solicitudes')
@@ -41,10 +50,15 @@ export class CommerceStaffController {
   }
 
   @Patch('accesos/personal/:sub')
-  deactivate(@CurrentIdentity() subject: string, @Param('sub') target: string, @Body() input: unknown) {
+  updateStaffStatus(@CurrentIdentity() subject: string, @Param('sub') target: string, @Body() input: unknown) {
     const body = bodyObject(input)
-    if (body.activo !== false) throw new BadRequestException()
-    return this.staff.deactivate(subject, identifier(body.sucursal), actorId(target))
+    if (typeof body.activo !== 'boolean') throw new BadRequestException()
+    return this.staff.setStaffActive(subject, identifier(body.sucursal), actorId(target), body.activo)
+  }
+
+  @Delete('accesos/personal/:sub')
+  deleteStaff(@CurrentIdentity() subject: string, @Param('sub') target: string, @Query('sucursal') branch: unknown) {
+    return this.staff.deleteStaff(subject, identifier(branch), actorId(target))
   }
 
   @Get('accesos/turnos')

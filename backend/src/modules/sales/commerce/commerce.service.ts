@@ -2,18 +2,25 @@ import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundEx
 import { CommerceAccess, CommerceDatabase } from '../../staff/public.js'
 import {
   adminReferences, createBranchAdmin, createCustomer, createDiscount, createEmployeeAdmin,
-  createPayroll, createSystemUser, deleteCustomer, deleteDiscount, deleteMedicationRecord,
-  deletePayroll, deleteSystemUser, listAdminProducts, listBranchesAdmin, listCustomers,
+  createLaboratory, createPayroll, createSystemUser, deleteCustomer, deleteDiscount,
+  deleteMedicationRecord, deletePayroll, deleteProductRecord, deleteSystemUser,
+  getCustomerProfile, listAdminProducts, listBranchesAdmin, listCustomers,
   listDiscounts, listEmployeesAdmin, listPayrolls, listSystemUsers, parseCustomerInput,
   parseDiscountInput, parseEmployeeInput, parsePayrollInput, parseSystemUserInput,
-  updateBranchAdmin, updateCustomer, updateDiscount, updateEmployeeAdmin, updatePayroll,
-  updateProductRecord, updateSystemUser, upsertMedicationRecord,
+  updateBranchAdmin, updateCustomer, updateCustomerProfile, updateDiscount, updateEmployeeAdmin,
+  updatePayroll, updateProductRecord, updateSystemUser, upsertMedicationRecord,
 } from './admin.js'
 import { branchQueue, changeOrder, ownOrders, payOrder, type Action } from './orders.js'
 import { addCounterCustomer, addProduct, branchCustomers, categories } from './records.js'
 import { counterSale, history } from './sales.js'
-import { adjustStock, branches, catalog, createStockShipment, deliveryZones, resolveStockShipment, stockMovements, stockShipments } from './stock.js'
-import { civilDate, expectedAmount, fingerprint, id, items, operationId, optionalText, request, signedQuantity, text } from './validation.js'
+import {
+  adjustStock, branches, cancelStockShipment, catalog, createStockShipment, deliveryZones,
+  resolveStockShipment, stockMovements, stockShipments,
+} from './stock.js'
+import {
+  civilDate, expectedAmount, fingerprint, id, items, operationId, optionalCi, optionalNit,
+  optionalProductImage, optionalText, request, signedQuantity, text,
+} from './validation.js'
 
 const operators = ['empleado'] as const
 const managers = ['jefe', 'supervisor'] as const
@@ -69,6 +76,21 @@ export class CommerceService {
     })
   }
 
+  myProfile(sub: string) {
+    return this.database.transaction(async db => {
+      const customerId = await this.access.requireClient(db, sub)
+      return getCustomerProfile(db, customerId)
+    })
+  }
+
+  updateMyProfile(sub: string, input: unknown) {
+    const body = request(input)
+    return this.database.transaction(async db => {
+      const customerId = await this.access.requireClient(db, sub)
+      return updateCustomerProfile(db, customerId, sub, body)
+    })
+  }
+
   queue(sub: string, branch: string, finalizados?: string, offset?: string) {
     const branchId = id(branch)
     return this.database.transaction(async db => {
@@ -112,9 +134,16 @@ export class CommerceService {
   addCustomer(sub: string, input: unknown) {
     const body = request(input)
     const branch = id(body.farmacia)
+    const customerData = {
+      nombres: text(body.nombres, 100),
+      apellidos: text(body.apellidos, 100),
+      ci: optionalCi(body.ci),
+      nit: optionalNit(body.nit),
+      telefono: optionalText(body.telefono, 20),
+    }
     return this.database.transaction(async db => {
       await this.access.requireBranch(db, sub, branch, operators)
-      return addCounterCustomer(db, branch, text(body.nombres, 100), text(body.apellidos, 100))
+      return addCounterCustomer(db, branch, customerData)
     })
   }
 
@@ -122,9 +151,20 @@ export class CommerceService {
     const body = request(input)
     const price = expectedAmount(body.precioCentavos)
     if (!price) throw new BadRequestException()
+    const laboratorioId = body.laboratorioId === undefined || body.laboratorioId === null || body.laboratorioId === ''
+      ? null
+      : id(body.laboratorioId)
+    const accionTerapeutica = optionalText(body.accionTerapeutica, 100)
+    const imagenUrl = optionalProductImage(body.imagenUrl)
     const data = {
-      farmacia: id(body.farmacia), categoria: id(body.categoria), nombre: text(body.nombre, 100),
-      presentacion: text(body.presentacion, 100), precioCentavos: price,
+      farmacia: id(body.farmacia),
+      categoria: id(body.categoria),
+      nombre: text(body.nombre, 100),
+      presentacion: text(body.presentacion, 100),
+      precioCentavos: price,
+      laboratorioId,
+      accionTerapeutica,
+      imagenUrl,
     }
     return this.database.transaction(async db => {
       await this.access.requireBranch(db, sub, data.farmacia, ['supervisor'])
@@ -159,8 +199,17 @@ export class CommerceService {
 
   adjustStock(sub: string, input: unknown) {
     const body = request(input)
-    const data = { farmacia: id(body.farmacia), codigo: id(body.codigo),
-      cantidad: signedQuantity(body.cantidad), motivo: text(body.motivo, 200) }
+    const cantidad = signedQuantity(body.cantidad)
+    const fechaVencimiento = cantidad > 0 ? civilDate(body.fechaVencimiento == null ? '' : String(body.fechaVencimiento)) : null
+    const codigoLote = cantidad > 0 ? optionalText(body.codigoLote, 50) : null
+    const data = {
+      farmacia: id(body.farmacia),
+      codigo: id(body.codigo),
+      cantidad,
+      motivo: text(body.motivo, 200),
+      fechaVencimiento,
+      codigoLote,
+    }
     return this.database.transaction(async db => {
       await this.access.requireBranch(db, sub, data.farmacia, managers)
       return adjustStock(db, sub, { ...data, operacion: operationId(body.operacionId), solicitud: fingerprint(data) })
@@ -181,10 +230,31 @@ export class CommerceService {
     const body = request(input)
     const quantity = id(body.cantidad)
     if (quantity > 100_000) throw new BadRequestException()
-    const data = { farmacia: id(body.farmacia), codigo: id(body.codigo), cantidad: quantity, motivo: text(body.motivo, 200) }
+    const fechaVencimiento = civilDate(body.fechaVencimiento == null ? '' : String(body.fechaVencimiento))
+    const codigoLote = optionalText(body.codigoLote, 50)
+    const data = {
+      farmacia: id(body.farmacia),
+      codigo: id(body.codigo),
+      cantidad: quantity,
+      motivo: text(body.motivo, 200),
+      fechaVencimiento,
+      codigoLote,
+    }
     return this.database.transaction(async db => {
       await this.access.requireBranch(db, sub, data.farmacia, ['supervisor'])
       return createStockShipment(db, sub, { ...data, operacion: operationId(body.operacionId), solicitud: fingerprint(data) })
+    })
+  }
+
+  cancelStockShipment(sub: string, shipment: string) {
+    const shipmentId = id(shipment)
+    return this.database.transaction(async db => {
+      const target = (await db.query<{ id_farmacia: number }>(
+        'SELECT id_farmacia FROM public.envio_stock WHERE id_envio=$1', [shipmentId],
+      )).rows[0]
+      if (!target) throw new NotFoundException()
+      await this.access.requireBranch(db, sub, target.id_farmacia, ['supervisor'])
+      return cancelStockShipment(db, shipmentId)
     })
   }
 
@@ -364,6 +434,15 @@ export class CommerceService {
     })
   }
 
+  adminCreateLaboratory(sub: string, input: unknown) {
+    const body = request(input)
+    const branchId = id(body.farmacia)
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, ['supervisor'])
+      return createLaboratory(db, body)
+    })
+  }
+
   adminUpdateProduct(sub: string, codigo: string, input: unknown) {
     const code = id(codigo)
     const body = request(input)
@@ -371,6 +450,15 @@ export class CommerceService {
     return this.database.transaction(async db => {
       await this.access.requireBranch(db, sub, branchId, ['supervisor'])
       return updateProductRecord(db, code, branchId, body)
+    })
+  }
+
+  adminDeleteProduct(sub: string, codigo: string, branch: string) {
+    const code = id(codigo)
+    const branchId = id(branch)
+    return this.database.transaction(async db => {
+      await this.access.requireBranch(db, sub, branchId, ['supervisor'])
+      return deleteProductRecord(db, code)
     })
   }
 

@@ -2,10 +2,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common'
 import { commerceConnection } from '../dist/modules/access/public.js'
-import { adminReferences, deleteCustomer, listCustomers, parseDiscountInput, parsePayrollInput, updateProductRecord } from '../dist/modules/sales/commerce/admin.js'
+import {
+  adminReferences, createLaboratory, deleteCustomer, deleteProductRecord, listCustomers,
+  parseDiscountInput, parsePayrollInput, updateProductRecord,
+} from '../dist/modules/sales/commerce/admin.js'
 import { changeOrder, ownOrders, payOrder } from '../dist/modules/sales/commerce/orders.js'
+import { addCounterCustomer, addProduct, branchCustomers } from '../dist/modules/sales/commerce/records.js'
 import { registerSale } from '../dist/modules/sales/commerce/sales.js'
-import { createStockShipment, lockInventory, resolveStockShipment } from '../dist/modules/sales/commerce/stock.js'
+import { cancelStockShipment, createStockShipment, lockInventory, resolveStockShipment } from '../dist/modules/sales/commerce/stock.js'
+import { optionalCi, optionalNit, optionalProductImage } from '../dist/modules/sales/commerce/validation.js'
 
 test('ownOrders loads linked sales in one batched query without N+1 roundtrips', async () => {
   const queries = []
@@ -367,4 +372,149 @@ test('admin: listCustomers usa todos los parámetros SQL ($1..$N) y adminReferen
   assert.equal(seen[0].params.length, 1)
   assert.equal(seen[1].params.length, 2)
   assert.equal(seen.length, 8)
+})
+
+test('qa: valida CI (6-8 dígitos), NIT (5-12 dígitos), imágenes seguras, laboratorios, vencimiento de lote y borrado de producto/envío', async () => {
+  // CI: 6 a 8 dígitos exactos
+  assert.equal(optionalCi('7845123'), '7845123')
+  assert.equal(optionalCi('123456'), '123456')
+  assert.equal(optionalCi('12345678'), '12345678')
+  assert.equal(optionalCi(''), null)
+  assert.throws(() => optionalCi('12345'), BadRequestException)
+  assert.throws(() => optionalCi('123456789'), BadRequestException)
+  assert.throws(() => optionalCi('784512A'), BadRequestException)
+
+  // NIT: 5 a 12 dígitos exactos
+  assert.equal(optionalNit('12345'), '12345')
+  assert.equal(optionalNit('102030401512'), '102030401512')
+  assert.equal(optionalNit(''), null)
+  assert.throws(() => optionalNit('1234'), BadRequestException)
+  assert.throws(() => optionalNit('1234567890123'), BadRequestException)
+
+  // Imágenes permitidas (WebP/PNG base64) vs bloqueadas (SVG/JS)
+  const webpSample = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA='
+  assert.equal(optionalProductImage(webpSample), webpSample)
+  assert.throws(() => optionalProductImage('data:image/svg+xml;base64,PHN2Zz4='), BadRequestException)
+  assert.throws(() => optionalProductImage('javascript:alert(1)'), BadRequestException)
+
+  // Crear laboratorio + rechazar duplicado
+  const lab = await createLaboratory({
+    async query(sql) {
+      if (sql.includes('FROM public.laboratorio WHERE lower')) return { rows: [], rowCount: 0 }
+      if (sql.includes('INSERT INTO public.laboratorio')) return { rows: [{ id: 100020, nombre: 'Laboratorios Bagó', paisOrigen: 'Bolivia', telefono: null }], rowCount: 1 }
+      assert.fail('Unexpected query: ' + sql)
+    },
+  }, { nombre: 'Laboratorios Bagó', paisOrigen: 'Bolivia' })
+  assert.equal(lab.nombre, 'Laboratorios Bagó')
+
+  await assert.rejects(() => createLaboratory({
+    async query() { return { rows: [{ id: 100020 }], rowCount: 1 } },
+  }, { nombre: 'laboratorios bagó' }), ConflictException)
+
+  // Nuevo producto con laboratorio, acción terapéutica e imagen WebP
+  const prodQueries = []
+  const createdProd = await addProduct({
+    async query(sql, params) {
+      prodQueries.push({ sql, params })
+      if (sql.includes('pg_advisory_xact_lock')) return { rows: [] }
+      if (sql.includes('FROM public.alta_producto_comercio')) return { rows: [] }
+      if (sql.includes('FROM public.categoria')) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('FROM public.laboratorio')) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('INSERT INTO public.producto(')) return { rows: [{ codigo: 100555 }], rowCount: 1 }
+      return { rows: [], rowCount: 1 }
+    },
+  }, 'sup-1', {
+    operacion: '00000000-0000-4000-8000-0000000000cc',
+    solicitud: 'fp-prod',
+    farmacia: 1,
+    categoria: 1,
+    nombre: 'Ibuprofeno 400 mg',
+    presentacion: 'Caja',
+    precioCentavos: 1850,
+    laboratorioId: 100020,
+    accionTerapeutica: 'Antiinflamatorio y analgésico',
+    imagenUrl: webpSample,
+  })
+  assert.equal(createdProd.codigo, 100555)
+  assert.ok(prodQueries.some(q => q.sql.includes('INSERT INTO public.medicamento')))
+  assert.ok(prodQueries.some(q => q.sql.includes('INSERT INTO public.producto_imagen')))
+
+  // Recepción de envío con fecha_vencimiento crea lote y enlaza stock.id_lote
+  const shipQueries = []
+  await resolveStockShipment({
+    async query(sql, params) {
+      shipQueries.push({ sql, params })
+      if (sql.includes('FROM public.envio_stock WHERE id_envio=$1 FOR UPDATE')) {
+        return {
+          rows: [{
+            id_envio: 95, id_farmacia: 1, codigo_producto: 100555, cantidad: 20, motivo: 'Lote inicial',
+            estado: 'pendiente', fecha_vencimiento: '2028-06-30', codigo_lote: 'LOT-IBU-28',
+          }],
+          rowCount: 1,
+        }
+      }
+      if (sql.includes('FROM public.producto WHERE codigo_producto=$1 FOR SHARE')) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('FROM public.usuario')) return { rows: [{ id_usuario: 1 }], rowCount: 1 }
+      if (sql.includes("set_config('vitafarma.id_usuario'")) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('SELECT cantidad FROM public.stock')) return { rows: [{ cantidad: 0 }], rowCount: 1 }
+      if (sql.includes('INSERT INTO public.lote')) return { rows: [{ id_lote: 100800 }], rowCount: 1 }
+      if (sql.includes('FROM public.envio_stock e') && sql.includes('WHERE e.id_envio=$1')) {
+        return { rows: [{ id: 95, estado: 'recibido', fechaVencimiento: '2028-06-30', codigoLote: 'LOT-IBU-28' }], rowCount: 1 }
+      }
+      return { rows: [], rowCount: 1 }
+    },
+  }, 'jefe-1', 30004, 95, 'recibido', null)
+  assert.ok(shipQueries.some(q => q.sql.includes('INSERT INTO public.lote')))
+  assert.ok(shipQueries.some(q => q.sql.includes('UPDATE public.stock SET id_lote=$3')))
+
+  // Cancelar envío pendiente vs rechazar cancelación de envío ya recibido
+  const cancelled = await cancelStockShipment({
+    async query(sql) {
+      if (sql.includes('SELECT id_envio, estado')) return { rows: [{ id_envio: 96, estado: 'pendiente' }], rowCount: 1 }
+      if (sql.includes('DELETE FROM public.envio_stock')) return { rows: [], rowCount: 1 }
+      assert.fail('Unexpected query: ' + sql)
+    },
+  }, 96)
+  assert.equal(cancelled.eliminado, true)
+
+  await assert.rejects(() => cancelStockShipment({
+    async query() { return { rows: [{ id_envio: 95, estado: 'recibido' }], rowCount: 1 } },
+  }, 95), ConflictException)
+
+  // Eliminar producto sin ventas vs proteger producto con ventas
+  const delQueries = []
+  const deletedProd = await deleteProductRecord({
+    async query(sql) {
+      delQueries.push(sql)
+      if (sql.includes('FROM public.producto WHERE codigo_producto=$1 FOR UPDATE')) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('FROM public.detalle_venta')) return { rows: [], rowCount: 0 }
+      return { rows: [], rowCount: 1 }
+    },
+  }, 100555)
+  assert.equal(deletedProd.eliminado, true)
+  assert.ok(delQueries.some(s => s.includes('DELETE FROM public.producto WHERE')))
+
+  await assert.rejects(() => deleteProductRecord({
+    async query(sql) {
+      if (sql.includes('FROM public.producto WHERE codigo_producto=$1 FOR UPDATE')) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('FROM public.detalle_venta')) return { rows: [{}], rowCount: 1 }
+      assert.fail('Unexpected query: ' + sql)
+    },
+  }, 101), ConflictException)
+
+  // Búsqueda de clientes en caja por CI/NIT usa todos los parámetros y bloquea CI duplicado
+  const custRes = await branchCustomers({
+    async query(sql, params) {
+      for (let i = 1; i <= params.length; i++) assert.match(sql, new RegExp(`\\$${i}\\b`))
+      return { rows: [{ id: 1, nombre: 'Ana Pérez', ci: '7845123', nit: '1020304015' }], rowCount: 1 }
+    },
+  }, 1, '7845123')
+  assert.equal(custRes[0].ci, '7845123')
+
+  await assert.rejects(() => addCounterCustomer({
+    async query(sql) {
+      if (sql.includes('WHERE ci = $1')) return { rows: [{}], rowCount: 1 }
+      assert.fail('Unexpected query: ' + sql)
+    },
+  }, 1, { nombres: 'Ana', apellidos: 'Pérez', ci: '7845123', nit: null, telefono: null }), ConflictException)
 })
