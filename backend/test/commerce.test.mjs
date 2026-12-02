@@ -8,7 +8,8 @@ import {
 } from '../dist/modules/sales/commerce/admin.js'
 import { changeOrder, ownOrders, payOrder } from '../dist/modules/sales/commerce/orders.js'
 import { addCounterCustomer, addProduct, branchCustomers } from '../dist/modules/sales/commerce/records.js'
-import { registerSale } from '../dist/modules/sales/commerce/sales.js'
+import { counterSale, registerSale } from '../dist/modules/sales/commerce/sales.js'
+import { CommerceStaff } from '../dist/modules/staff/commerce/commerce-staff.service.js'
 import { cancelStockShipment, createStockShipment, lockInventory, resolveStockShipment } from '../dist/modules/sales/commerce/stock.js'
 import { optionalCi, optionalNit, optionalProductImage } from '../dist/modules/sales/commerce/validation.js'
 
@@ -517,4 +518,75 @@ test('qa: valida CI (6-8 dígitos), NIT (5-12 dígitos), imágenes seguras, labo
       assert.fail('Unexpected query: ' + sql)
     },
   }, 1, { nombres: 'Ana', apellidos: 'Pérez', ci: '7845123', nit: null, telefono: null }), ConflictException)
+
+  // counterSale permite cobrar a cualquier cliente registrado en public.cliente (p. ej. registrado online con CI/NIT) y lo vincula a la sucursal
+  const counterQueries = []
+  const counterResult = await counterSale({
+    async query(sql, params) {
+      counterQueries.push({ sql, params })
+      if (sql.includes('pg_advisory_xact_lock')) return { rows: [] }
+      if (sql.includes('FROM public.venta_comercio WHERE operacion=$1')) return { rows: [] }
+      if (sql.includes('SELECT 1 FROM public.cliente WHERE id_cliente=$1 FOR SHARE')) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('INSERT INTO public.cliente_sucursal')) return { rows: [], rowCount: 1 }
+      if (sql.includes('FROM public.stock s JOIN public.producto p')) {
+        return { rows: [{ codigo: 101, cantidad: 5, lote: 10, nombre: 'Paracetamol', precio: '600', vendible: true }], rowCount: 1 }
+      }
+      if (sql.includes('FROM public.pedido p JOIN public.pedido_linea i')) return { rows: [], rowCount: 0 }
+      if (sql.includes('FROM pg_trigger')) return { rows: [] }
+      if (sql.includes('FROM public.empleado WHERE id_empleado=$1')) return { rows: [{}], rowCount: 1 }
+      if (sql.includes('INSERT INTO public.venta(')) return { rows: [{ id_venta: 777 }], rowCount: 1 }
+      if (sql.includes('UPDATE public.stock SET cantidad=cantidad-$3')) return { rows: [], rowCount: 1 }
+      if (sql.includes('FROM public.venta_comercio v')) {
+        return {
+          rows: [{
+            id: 777, farmacia: 1, clienteNombre: 'Ana Pérez', clienteCi: '7845123', clienteNit: '1020304015',
+            fecha: '2026-12-02T10:00:00Z', canal: 'presencial', totalCentavos: '600', empleado: 'emp-1',
+            items: [{ codigo: 101, nombre: 'Paracetamol', cantidad: 1, precioCentavos: 600 }],
+          }],
+          rowCount: 1,
+        }
+      }
+      return { rows: [], rowCount: 1 }
+    },
+  }, {
+    operacion: '00000000-0000-4000-8000-0000000000dd',
+    solicitud: 'fp-counter',
+    farmacia: 1,
+    cliente: 1,
+    empleado: 30005,
+    sub: 'emp-1',
+    items: [{ codigo: 101, cantidad: 1 }],
+    expected: 600,
+  })
+  assert.equal(counterResult.id, 777)
+  assert.equal(counterResult.clienteCi, '7845123')
+  assert.ok(counterQueries.some(q => q.sql.includes('SELECT 1 FROM public.cliente WHERE id_cliente=$1 FOR SHARE')))
+  assert.ok(counterQueries.some(q => q.sql.includes('INSERT INTO public.cliente_sucursal')))
+
+  // deleteStaff nunca consulta la columna inexistente venta_comercio.cliente_sub y borra limpio sin histórico
+  const staffDeleteQueries = []
+  const fakeStaffAccess = {
+    async requireBranch() { return { id: 1, nombre: 'Sucursal Centro', departamento: 'Cochabamba', rol: 'jefe', empleadoId: 30004 } },
+  }
+  const fakeStaffDb = {
+    async transaction(fn) {
+      return fn({
+        async query(sql, params) {
+          staffDeleteQueries.push({ sql, params })
+          assert.ok(!sql.includes('venta_comercio WHERE empleado_sub = $2 OR cliente_sub'), 'venta_comercio no tiene columna cliente_sub')
+          if (sql.includes('SELECT rol, id_empleado FROM public.personal_sucursal')) {
+            return { rows: [{ rol: 'empleado', id_empleado: 30099 }], rowCount: 1 }
+          }
+          if (sql.includes('FROM public.supervisor_departamento')) return { rows: [], rowCount: 0 }
+          if (sql.includes('FROM public.venta WHERE id_empleado = $1')) return { rows: [], rowCount: 0 }
+          return { rows: [], rowCount: 1 }
+        },
+      })
+    },
+  }
+  const staffService = new CommerceStaff(fakeStaffAccess, fakeStaffDb)
+  const staffDeleted = await staffService.deleteStaff('jefe-1', 1, 'emp-del-1')
+  assert.equal(staffDeleted.eliminado, true)
+  assert.equal(staffDeleted.historicoConservado, false)
+  assert.ok(staffDeleteQueries.some(q => q.sql.includes('DELETE FROM public.empleado WHERE id_empleado = $1')))
 })

@@ -44,7 +44,7 @@ export class CommerceDatabase implements OnModuleDestroy {
     let discard = false
     try {
       await client.query('BEGIN')
-      // Transaction-local parameters stay compatible with Supabase Supavisor Transaction Pooler (port 6543).
+      // Transaction-local los parámetros quedan compatibles con el supervisor de supabase (port 6543).
       await client.query('SET LOCAL search_path = pg_catalog')
       await client.query("SET LOCAL statement_timeout = '7000'")
       await client.query("SET LOCAL lock_timeout = '5000'")
