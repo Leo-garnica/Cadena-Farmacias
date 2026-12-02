@@ -180,6 +180,8 @@ CREATE TABLE IF NOT EXISTS public.envio_stock (
   resuelto_por uuid,
   fecha_resolucion timestamp with time zone,
   observacion character varying(200),
+  fecha_vencimiento date,
+  codigo_lote character varying(50),
   CONSTRAINT envio_stock_pkey PRIMARY KEY (id_envio),
   CONSTRAINT chk_envio_stock_cantidad CHECK (cantidad > 0),
   CONSTRAINT chk_envio_stock_estado CHECK (estado IN ('pendiente', 'recibido', 'rechazado')),
@@ -192,9 +194,32 @@ CREATE TABLE IF NOT EXISTS public.envio_stock (
 CREATE INDEX IF NOT EXISTS idx_envio_stock_farmacia_estado
   ON public.envio_stock (id_farmacia, estado, fecha_envio DESC);
 
+ALTER TABLE public.cliente
+  ADD COLUMN IF NOT EXISTS ci character varying(15),
+  ADD COLUMN IF NOT EXISTS nit character varying(20);
+ALTER TABLE public.cliente DROP CONSTRAINT IF EXISTS chk_cliente_ci;
+ALTER TABLE public.cliente ADD CONSTRAINT chk_cliente_ci CHECK (ci IS NULL OR ci ~ '^[0-9]{6,8}$');
+ALTER TABLE public.cliente DROP CONSTRAINT IF EXISTS chk_cliente_nit;
+ALTER TABLE public.cliente ADD CONSTRAINT chk_cliente_nit CHECK (nit IS NULL OR nit ~ '^[0-9]{5,12}$');
+CREATE INDEX IF NOT EXISTS idx_cliente_ci ON public.cliente (ci) WHERE ci IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_cliente_nit ON public.cliente (nit) WHERE nit IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.producto_imagen (
+  codigo_producto integer NOT NULL,
+  imagen_url text NOT NULL,
+  actualizado_en timestamp with time zone NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT producto_imagen_pkey PRIMARY KEY (codigo_producto),
+  CONSTRAINT fk_producto_imagen_producto FOREIGN KEY (codigo_producto) REFERENCES public.producto(codigo_producto) ON DELETE CASCADE
+);
+
+ALTER TABLE public.evento_personal DROP CONSTRAINT IF EXISTS chk_evento_personal_accion;
+ALTER TABLE public.evento_personal
+  ADD CONSTRAINT chk_evento_personal_accion
+  CHECK (accion IN ('aprobada', 'rechazada', 'desactivada', 'reactivada', 'eliminada'));
+
 GRANT SELECT ON public.zona_envio TO vf_gestion;
 GRANT SELECT, INSERT, UPDATE ON public.pedido TO vf_gestion;
-GRANT SELECT, INSERT ON
+GRANT SELECT, INSERT, DELETE ON
   public.pedido_linea,
   public.evento_pedido,
   public.venta_comercio,
@@ -202,14 +227,22 @@ GRANT SELECT, INSERT ON
   public.movimiento_stock
 TO vf_gestion;
 GRANT UPDATE(revertida) ON public.venta_comercio TO vf_gestion;
-GRANT SELECT, INSERT, DELETE ON public.cliente_sucursal TO vf_gestion;
-GRANT SELECT, INSERT ON public.alta_producto_comercio TO vf_gestion;
-GRANT SELECT, INSERT, UPDATE(estado, resuelto_por, fecha_resolucion, observacion) ON public.envio_stock TO vf_gestion;
-GRANT SELECT, INSERT, UPDATE ON public.turno TO vf_gestion;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.asignacion_turno, public.cliente, public.descuento, public.salario, public.medicamento TO vf_gestion;
-GRANT SELECT, INSERT, UPDATE ON public.farmacia, public.empleado, public.producto TO vf_gestion;
+GRANT SELECT, INSERT, DELETE ON public.cliente_sucursal, public.alta_producto_comercio TO vf_gestion;
+GRANT SELECT, INSERT, UPDATE(estado, resuelto_por, fecha_resolucion, observacion), DELETE ON public.envio_stock TO vf_gestion;
+GRANT SELECT, INSERT, UPDATE ON public.turno, public.laboratorio TO vf_gestion;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.asignacion_turno,
+  public.cliente,
+  public.descuento,
+  public.salario,
+  public.medicamento,
+  public.lote,
+  public.stock,
+  public.producto_imagen
+TO vf_gestion;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.farmacia, public.empleado, public.producto TO vf_gestion;
 GRANT SELECT(id_usuario, id_rol, id_empleado, nombre_usuario, estado), INSERT, UPDATE(id_rol, id_empleado, nombre_usuario, estado), DELETE ON public.usuario TO vf_gestion;
-GRANT INSERT (id_farmacia, codigo_producto, cantidad) ON public.stock TO vf_gestion;
+GRANT DELETE ON public.personal_sucursal, public.solicitud_personal, public.evento_personal, public.identidad_comercio TO vf_gestion;
 
 INSERT INTO public.turno (id_turno, nombre, hora_inicio, hora_fin)
 SELECT v.id_turno, v.nombre, v.hora_inicio::time, v.hora_fin::time
